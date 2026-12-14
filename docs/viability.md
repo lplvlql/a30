@@ -59,23 +59,46 @@ capture exists.
 
 ## Plan of attack, with kill criteria
 
+Settled with the partner agent (relay, Dec 2026): capture first, no
+Bluetooth transport code until the capture implicates a channel.
+
+0. Device identification (cheap probe, owner): read-only `01 01`
+   against the actual earbuds (the Special if that is the target),
+   via OpenSCQ30 or any existing tool. Confirms D1301/D1301ZB1
+   identity, firmware, and that the control service answers. This
+   separates device compatibility from the transfer question; it
+   does not answer the transfer question.
 1. Capture (owner, one sitting): PacketLogger on the official iOS
-   app while transferring a stock white-noise track; repeat with a
-   second track. Diff the two captures: identical framing with
-   differing payload = the transfer. Identify payload magic bytes
-   and chunk structure.
-   Kill: no payload transfer observed (sounds are factory-preloaded
-   and only an index is sent), or payload is encrypted.
+   app. Preserve the complete raw recordings (timestamps, channel
+   identity, direction), not just extracted packets. Transfer track
+   A, then track B, then A again: the repeat distinguishes
+   file-dependent bytes from session-dependent bytes. Compare A/B:
+   does changing the track change transmitted data, and are actual
+   audio bytes sent or only an index? Do not conclude "no transfer"
+   from similar-looking captures alone — compression, caching or
+   dedup can look like that; investigate ambiguity first.
 2. Replay: resend a captured stock transfer from our own code and
-   confirm the earbuds store and play it. Proves we own the channel.
-   Kill: transfer needs a phone-bound session secret.
-3. Substitute: resend with a custom payload in the same envelope
-   (adjust length/checksum fields the capture implicates). Play in
-   Local mode with Bluetooth off.
-   Kill: earbuds reject substituted payloads while accepting stock
-   ones (signed assets). Document and stop; fallback is Bluetooth
-   mode playback from the Mac, which needs no transfer at all.
-4. Productise: wrap steps 2–3 in the `a30` CLI (see README).
+   confirm the earbuds store and play it. Success 1 of 2.
+   Kill: transfer needs a phone-bound session secret that normal
+   pairing does not provide.
+3. Substitute: change only the audio payload inside the captured
+   envelope, adjusting the fields proven to depend on payload
+   length/contents. First attempt is a short valid file, not a long
+   loop. Success 2 of 2: accepted and plays in Local mode with
+   Bluetooth off. Before this step, preserve a known-good stock
+   track and its capture, and confirm the official app can restore
+   it after a bad transfer.
+   Kill: stock replay works but substitution is rejected (signed
+   assets or an inaccessible secret). That proves transport, not
+   viability — stop, do not polish the uploader. Fallback is
+   Bluetooth-mode playback from the Mac, which needs no transfer.
+4. Productise: wrap steps 2–3 in the `a30` CLI (see README), only
+   after step 3 succeeds.
+
+Encrypted payloads split three ways: reproducible transformation
+or a session key from normal pairing → keep investigating;
+inaccessible server-side secret → kill; signed and firmware rejects
+modified assets → kill. Encryption alone is not fatal.
 
 Risks are bounded: worst credible outcome of a bad write is a
 garbage track or a stuck transfer, cleared by deleting the track in
@@ -101,3 +124,7 @@ vectors. The repo stays private on GitHub regardless.
 
 Decide after the capture shows which channel the official app
 transfers audio on; if it is neither, the capture will show that too.
+If the capture cannot distinguish channels, probe both minimally on
+hardware before committing. Keep the transport boundary small so it
+can be replaced without touching framing or transfer logic; RFCOMM
+is the fallback, not an assumption (partner, Dec 2026).
