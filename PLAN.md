@@ -5,7 +5,7 @@ Waits on the owner: identity probe, then one PacketLogger capture session (see W
 ## Owner
 
 - Run a read-only `01 01` probe (OpenSCQ30 or any existing tool) against the actual earbuds; note model and firmware. Owner confirmed the model is D1301ZB1 (A30 Special), firmware 1.07 (buds) and 1.01 (case), Dec 2026.
-- PacketLogger, official Soundcore iOS app: transfer track A, then B with no reconnect, then disconnect and reconnect and transfer A again. Keep the raw recordings. Note app version, iOS version, firmware, model, timestamps, and any interrupted connection.
+- PacketLogger, official Soundcore iOS app: transfer track A, then B with no reconnect, then disconnect and reconnect and transfer A again. Keep the raw recordings. Note app version, iOS version, firmware, model, timestamps, and any interrupted connection. Owner constraint: no ongoing app use — this capture is one-off, and `a30` replaces the app afterwards (app then only remains for firmware updates, if ever).
 - Confirm track A is still available in the official app for retransmission before the replay step.
 - Listen at both gates: Local mode, Bluetooth off, and at Gate 2 whether the sound loops cleanly.
 
