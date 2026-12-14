@@ -1,22 +1,23 @@
 # Plan
 
-Waits on the owner: identify the earbuds, then one PacketLogger capture session (see Work).
+Waits on the owner: identity probe, then one PacketLogger capture session (see Work).
 
 ## Owner
 
 - Run a read-only `01 01` probe (OpenSCQ30 or any existing tool) against the actual earbuds; note model and firmware.
-- Capture the official app transferring track A, then B, then A again; keep the raw PacketLogger files.
-- Listen to Local playback at replay and substitution steps; Bluetooth off.
+- PacketLogger, official Soundcore iOS app: transfer track A, then B with no reconnect, then disconnect and reconnect and transfer A again. Keep the raw recordings. Note app version, iOS version, firmware, model, timestamps, and any interrupted connection.
+- Confirm track A is still available in the official app for retransmission before the replay step.
+- Listen at both gates: Local mode, Bluetooth off, and at Gate 2 whether the sound loops cleanly.
 
 ## Work
 
-1. Analyse the A/B/A capture: transfer channel, commands, chunking, payload format, any signing. Done when payload bytes are identified or a kill criterion in docs/viability.md fires.
-2. Implement that Mac transport in Zig and read-only `a30 info`. Done when a state dump parses on hardware.
-3. Replay one captured stock transfer from a30; verify storage and Local playback. Done when the replayed track plays with Bluetooth off.
-4. Substitute only the payload (short valid file first), envelope preserved; verify by ear. Done when the owner hears the custom sound in Local mode. Only then finish `a30 upload FILE`.
+1. Analyse the A/B/A capture: control vs audio channel (do not assume they are the same), transfer commands, chunking, payload format, signing. A-vs-B in one session splits file-dependent bytes; A-vs-A across sessions splits session-dependent bytes. Done when the envelope is identified or a kill criterion in docs/viability.md fires.
+2. Read-only transport and `a30 info`, once the control channel is identified — payload analysis need not finish first. Transport boundary allows separate control and audio channels; implement only the implicated one. Done when a real state dump parses and matches the official app.
+3. Stock replay from a30, once transfer framing and envelope are understood enough to reproduce the capture. Preserve A's complete captured transfer first; if replay damages the stored track, restore A in the official app, and stop writes if that fails. Gate 1 done when the replayed track plays in Local mode with Bluetooth off.
+4. Substitute a short custom payload in the preserved envelope, adjusting only proven payload-dependent fields. Gate 2 done when the owner hears the correct sound looping offline with no bad termination or loop discontinuity. Only then finish `a30 upload FILE` and loop preparation for longer sounds.
 
 ## Open decisions
 
-- Transport on the Mac: the capture decides (RFCOMM via IOBluetooth vs GATT-over-Classic via CoreBluetooth vs other). Probe both only if the capture is ambiguous.
-- Does the A30 Special (D1301ZB1) present identically to the A30 (D1301)? Owner's Work 0 probe settles it.
-- Payload signing: unknown until Work 1/3. If stock replay works but substitution is rejected, stop and record the dead end in docs/.
+- Transfer channel: the capture decides; RFCOMM vs GATT-over-Classic vs other, separately for control and audio. Probe both only if the capture cannot distinguish.
+- Does the A30 Special (D1301ZB1) present identically to the A30 (D1301)? The owner's probe settles it.
+- Payload signing: unknown until Work 1 and Gate 2. If stock replay works but substitution is rejected, stop, record the dead end in docs/, and fall back to Bluetooth playback from the Mac.

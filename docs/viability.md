@@ -84,10 +84,14 @@ Bluetooth transport code until the capture implicates a channel.
 3. Substitute: change only the audio payload inside the captured
    envelope, adjusting the fields proven to depend on payload
    length/contents. First attempt is a short valid file, not a long
-   loop. Success 2 of 2: accepted and plays in Local mode with
-   Bluetooth off. Before this step, preserve a known-good stock
-   track and its capture, and confirm the official app can restore
-   it after a bad transfer.
+   loop. Success 2 of 2: accepted, correct sound, plays and loops
+   in Local mode with Bluetooth off, with no bad termination or
+   loop discontinuity. Before the replay step, preserve a
+   known-good stock track and its complete capture, and confirm it
+   remains available in the official app for retransmission. Do not
+   deliberately cause a bad transfer to test recovery: if replay
+   damages the stored track, restore it in the official app, and
+   stop writes if that fails (partner, Dec 2026).
    Kill: stock replay works but substitution is rejected (signed
    assets or an inaccessible secret). That proves transport, not
    viability — stop, do not polish the uploader. Fallback is
