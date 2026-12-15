@@ -129,15 +129,41 @@ one app session in capture1 (0x0C, 0x0D, 0x0E).
 
 Custom tone (437.5 Hz sine, SBC mono 16 kHz/bitpool 60, exactly
 the stock frame format and length) swapped into the captured
-envelope: first with stock checksums (silence in Local mode),
-then with 0x80/0x82 CRCs recomputed (all 19 windows acked 0x83,
-but no 0x93 finalize ack and Local mode still silent). The stock
-replay of the same envelope plays fine, so the failure is in
-fields that depend on the audio or session that are not yet
-identified (candidates: metadata bytes 108–111, the 3 pattern
-bytes in the 0x86 header, byte 8). A second captured transfer
-(Cat Purr, captures/capture2.pklg) provides the differential
-datapoint.
+envelope. Results by attempt (0x93 = finalize ack received):
+
+| attempt | audio | 0x80 CRC | 0x82 CRCs | 0x86 | 0x93 | Local |
+|---|---|---|---|---|---|---|
+| 1 | tone (quiet) | stock | stock | stock | yes | silent (quiet caveat) |
+| 2 | tone (quiet) | recomputed | recomputed | stock | no (×2) | silent |
+| isoA | tone (quiet) | stock | recomputed | stock | no (×2) | silent |
+| isoB | tone (quiet) | recomputed | stock | stock | yes | silent (quiet caveat) |
+| custom3 | tone (loud) | recomputed | recomputed | stock | yes | silent (awake-verified) |
+| custom4 | tone (loud) | recomputed | recomputed | tail-bytes fixed | no | silent |
+| hybrid | 1 window ffmpeg tone in stock | recomputed | 1 recomputed | stock | yes (rerun) | silent |
+| hybrid2 | 1 window stock Cat frames in stock | recomputed | 1 recomputed | stock | no (×3) | silent (awake-verified) |
+| reenc | stock PCM re-encoded by ffmpeg | recomputed | recomputed | tail-bytes fixed | yes | silent |
+
+Verbatim stock replays (Crow Call ×3, Cat Purr ×1) all play.
+Manifest CRCs in every generated file were verified offline
+against the formulas above. Frame byte 3 matches an affine
+GF(2) function of (control, bitpool, scalefactors) learned from
+stock frames, and ffmpeg frames satisfy the same function, so
+encoder frame checksums are not the differentiator.
+
+Metadata bytes 110–111 solved: little-endian CRC-16/CCITT
+(poly 0x1021, init 0) over the first 110 metadata bytes, matches
+all four captured transfers. It was already valid in every
+attempt (prefix kept stock). Byte 108 looks like a per-track
+index (Crow 1, Flamingo 6, Cat 39); byte 109 varies by track.
+
+Remaining suspects: the 0x80 size field (bytes 4–7 after `BEST`:
+Crow 159488, Flamingo 333952, Cat 150656 vs stream lengths
+155904/333184/150912), the 0x86 pattern bytes 4–6 (equal to
+audio[-4:-1] in all captures; hybrid2 kept them stock-correct
+under that rule and still failed to commit), and an unidentified
+whole-file validation. Note the pattern: runs with recomputed
+0x82 CRCs usually miss the 0x93 ack, runs with stock 0x82 tails
+always received it.
 
 ## Open items
 
