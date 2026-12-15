@@ -11,7 +11,7 @@ Waits on the owner: identity probe, then one PacketLogger capture session (see W
 
 ## Work
 
-1. Analyse the A/B/A capture: control vs audio channel (do not assume they are the same), transfer commands, chunking, payload format, signing. A-vs-B in one session splits file-dependent bytes; A-vs-A across sessions splits session-dependent bytes. Done when the envelope is identified or a kill criterion in docs/viability.md fires.
+1. Analyse the capture: control vs audio channel, transfer commands, chunking, payload format, signing. Done as a single-transfer capture (differential A/B/A incomplete; see docs/transfer.md): separate audio characteristic, plaintext SBC payload identified and validated. A fresh differential capture is deferred unless replay stalls on unexplained fields.
 2. Read-only transport and `a30 info`, once the control channel is identified — payload analysis need not finish first. Transport boundary allows separate control and audio channels; implement only the implicated one. Done when a real state dump parses and matches the official app.
 3. Stock replay from a30, once transfer framing and envelope are understood enough to reproduce the capture. Preserve A's complete captured transfer first; if replay damages the stored track, restore A in the official app, and stop writes if that fails. Gate 1 done when the replayed track plays in Local mode with Bluetooth off.
 4. Substitute a short custom payload in the preserved envelope, adjusting only proven payload-dependent fields. Gate 2 done when the owner hears the correct sound looping offline with no bad termination or loop discontinuity. Only then finish `a30 upload FILE` and loop preparation for longer sounds.
