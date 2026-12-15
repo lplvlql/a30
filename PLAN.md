@@ -1,22 +1,25 @@
 # Plan
 
-Next: substitute a short custom SBC payload in the captured envelope (Gate 2).
+Next: pick the final sound to leave on the earbuds.
 
 ## Owner
 
-- Confirm track A (Crow Call) is still available in the official app for retransmission before the replay step.
-- Listen at both gates: Local mode, Bluetooth off, and at Gate 2 whether the sound loops cleanly.
+- Choose the stored sound: a synthesized "recorded" loop is on the earbuds now  a seamless 60 s Brown Noise loop is on the Desktop at `a30-brown-loop.wav`, ready to upload.
+- Only if a loop over 60 s is wanted: help pin the exact storage cap (between 60 s and 120 s; suspected ~1 MiB slot).
 
 ## Work
 
-1. Substitute a short custom payload in the preserved envelope, adjusting only proven payload-dependent fields. Gate 2 done when the owner hears the correct sound looping offline with no bad termination or loop discontinuity. Only then finish `a30 upload FILE` and loop preparation for longer sounds.
+1. Upload the chosen final sound and confirm it loops cleanly in Local mode.
 
 ## Open decisions
 
-- Payload signing: unknown until Gate 2. If stock replay works but substitution is rejected, stop, record the dead end in docs/, and fall back to Bluetooth playback from the Mac.
-- Audio characteristic UUIDs on the Mac bearer: resolve by discovery during Work 1 (see docs/transport.md).
+- Exact storage cap: only matters for loops over a minute.
 
-Settled: capture done as a single-transfer capture (differential
-A/B/A incomplete, deferred unless replay stalls); read-only Mac
-transport and `a30 info` verified on hardware (docs/transport.md);
-A30 Special presents as D1301 family, firmware 1.07/1.01.
+Settled: capture-first approach (partner-reviewed); Mac
+CoreBluetooth transport and `a30 info` verified on hardware
+(docs/transport.md); Gate 1 verbatim replay plays; Gate 2
+passed once metadata bytes 108–109 (CRC-16/CCITT over the
+audio) were recomputed — `a30 upload` works end to end and
+60 s loops play in Local mode (docs/transfer.md). A30 Special
+is the D1301 family, firmware 1.07/1.01. No Soundcore app
+needed after pairing.

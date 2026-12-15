@@ -120,60 +120,66 @@ scripts noted in git history if the capture is ever replaced.
 Metadata block (256 bytes, inside the first 0x85 chunk): `1166`
 constant, track name at offset 24, duration field u16 at 89
 (half the SBC frame count), frame size u32 at 92 (128), sample
-rate u32 at 96 (16000), u32 at 104 (256). Bytes 108–111 and byte 8
-vary per transfer even for the same audio file (session-dependent;
-semantics unresolved). Byte 8 increments across transfers within
-one app session in capture1 (0x0C, 0x0D, 0x0E).
+rate u32 at 96 (16000), u32 at 104 (256). Bytes 108–109:
+little-endian CRC-16/CCITT (poly 0x1021, init 0) over the audio
+bytes only — this is the whole-file validation the earbuds check
+at commit (see Gate 2 below); same CRC family and init as the
+bytes 110–111 check (CRC over meta[:110]) below. Byte 8 is a
+session counter (increments across transfers within one app
+session in capture1: 0x0C, 0x0D, 0x0E); its value does not need
+to match anything.
 
-## Substitution attempts (Gate 2, in progress)
+## Gate 2 passed: custom audio plays (Dec 2026)
 
-Custom tone (437.5 Hz sine, SBC mono 16 kHz/bitpool 60, exactly
-the stock frame format and length) swapped into the captured
-envelope. Results by attempt (0x93 = finalize ack received):
+Every modified-audio attempt was silent until the metadata
+audio CRC was recomputed. The chain of isolations:
 
-| attempt | audio | 0x80 CRC | 0x82 CRCs | 0x86 | 0x93 | Local |
-|---|---|---|---|---|---|---|
-| 1 | tone (quiet) | stock | stock | stock | yes | silent (quiet caveat) |
-| 2 | tone (quiet) | recomputed | recomputed | stock | no (×2) | silent |
-| isoA | tone (quiet) | stock | recomputed | stock | no (×2) | silent |
-| isoB | tone (quiet) | recomputed | stock | stock | yes | silent (quiet caveat) |
-| custom3 | tone (loud) | recomputed | recomputed | stock | yes | silent (awake-verified) |
-| custom4 | tone (loud) | recomputed | recomputed | tail-bytes fixed | no | silent |
-| hybrid | 1 window ffmpeg tone in stock | recomputed | 1 recomputed | stock | yes (rerun) | silent |
-| hybrid2 | 1 window stock Cat frames in stock | recomputed | 1 recomputed | stock | no (×3) | silent (awake-verified) |
-| reenc | stock PCM re-encoded by ffmpeg | recomputed | recomputed | tail-bytes fixed | yes | silent |
+- Verbatim stock replays (Crow Call, Cat Purr) play; slot content
+  follows the replay (Crow replay → Crow, Cat replay → Cat), so
+  replay really commits.
+- One flipped sample bit (window CRC and 0x80 stream CRC
+  recomputed, frame CRC byte still valid — byte 3 is an affine
+  GF(2) function of header bits only, verified on all 2,393
+  stock frames) → silent. Two adjacent whole SBC frames swapped
+  (both decode cleanly) → silent. So validation is neither
+  decode failure nor a hidden frame counter (none found).
+- Commit-time rejection signature: after 0x88 the earbuds ack
+  0x84 status `01`, then answer 0x92 with 0x84 status `07` and
+  no 0x93. Accepted files get 0x84 `01` then 0x93 `01`.
+- The missing field: metadata bytes 108–109 are CRC-16/CCITT
+  (init 0) over the audio only (Crow 0x0201, Cat 0x1727). Fixing
+  that field (and the metadata CRC at 110–111 over the updated
+  prefix) made the swapped-frame file play, and then a loud
+  custom tone with all fields corrected played in Local mode.
+- 0x86 bytes 4–6 are audio[-4:-1]; set them from the new audio
+  and recompute the 0x86 tail CRC. The 0x80 u32 at offset 4 is
+  simply the stream length (Crow 155904, Cat 150912, Flamingo
+  333184).
 
-Verbatim stock replays (Crow Call ×3, Cat Purr ×1) all play.
-Manifest CRCs in every generated file were verified offline
-against the formulas above. Frame byte 3 matches an affine
-GF(2) function of (control, bitpool, scalefactors) learned from
-stock frames, and ffmpeg frames satisfy the same function, so
-encoder frame checksums are not the differentiator.
+`a30 upload FILE.wav [NAME]` now does the whole job: ffmpeg
+encodes to SBC (mono, 16 kHz, 128-byte frames), builds the
+metadata block and transfer records, and sends them (504-byte
+writes, 8192-byte windows, ack-driven 0x83 waits). Verified on
+hardware: tone, 30 s and 60 s brown noise, and a synthesized
+60 s recorded loop all play in Local mode (owner-verified by ear).
 
-Metadata bytes 110–111 solved: little-endian CRC-16/CCITT
-(poly 0x1021, init 0) over the first 110 metadata bytes, matches
-all four captured transfers. It was already valid in every
-attempt (prefix kept stock). Byte 108 looks like a per-track
-index (Crow 1, Flamingo 6, Cat 39); byte 109 varies by track.
-
-Remaining suspects: the 0x80 size field (bytes 4–7 after `BEST`:
-Crow 159488, Flamingo 333952, Cat 150656 vs stream lengths
-155904/333184/150912), the 0x86 pattern bytes 4–6 (equal to
-audio[-4:-1] in all captures; hybrid2 kept them stock-correct
-under that rule and still failed to commit), and an unidentified
-whole-file validation. Note the pattern: runs with recomputed
-0x82 CRCs usually miss the 0x93 ack, runs with stock 0x82 tails
-always received it.
+Length limit: 60 s (stream 960,256 bytes, 118 windows) uploads
+and plays. 120 s (1,920,256 bytes) dies mid-transfer after
+128–135 windows (~1.05–1.1 MB) across three attempts, plugged
+in or not — consistent with a ~1 MiB storage slot (exact cap
+unproven; the disconnect happens during data writes, before
+commit). The duration field (frames/2 in u16) would allow
+~17 minutes, so the slot is the binding limit. Keep loops at
+60 s or under until the cap is pinned exactly. Note the
+earbuds also fall asleep in the open case after ~2–3 minutes,
+so long transfers need the case plugged in, lid open, next to
+the Mac, and a lid cycle to wake before retrying.
 
 ## Open items
 
-- Semantics of 0x97 payload byte, 0x8C/0x80 `BEST` blocks (likely
-  file/container headers with sizes and checksums), 0x86 block
-  (`58 000000` field, trailing 4 bytes), and the 4 varying bytes in
-  0x83 acks (offset? CRC?).
+- Exact storage cap between 60 s and 120 s (suspected ~1 MiB
+  slot); only matters for loops over a minute.
+- Semantics of the 0x97 slot byte (0x0A used for every upload so
+  far; Flamingo used 0x0B in the app) and the 0x8C constant block.
 - 05 05 reply records: eight timestamped 24-byte records, meaning
   unresolved (stored sounds? transfer log? alarms?).
-- Whether 0x8C `01020304` and the `aa01...` reply share structure.
-- Clean differential capture with two never-transferred tracks,
-  only if replay stalls on unexplained dynamic fields (partner
-  decision: defer; do not delete stored sounds to force it).

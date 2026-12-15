@@ -2,7 +2,7 @@
 
 Put a custom looping sound on Soundcore Sleep A30 / A30 Special earbuds for Local mode, no phone needed.
 
-Status: capture analysed and read-only `a30 info` verified on real hardware ([docs/transport.md](docs/transport.md)). Next is replaying a captured stock sound transfer, then substituting custom audio.
+Status: custom audio uploads and plays in Local mode, verified on real hardware by ear ([docs/transfer.md](docs/transfer.md)). Loops up to 60 seconds work; the storage cap is between 60 and 120 seconds.
 
 ## Run
 
@@ -10,7 +10,13 @@ Status: capture analysed and read-only `a30 info` verified on real hardware ([do
 zig build run -- help
 ```
 
-`a30 info` reads earbud state over the control channel (earbuds must be paired to the Mac first; see [docs/transport.md](docs/transport.md)). The other commands are stubs until the replay step.
+`a30 info` reads earbud state over the control channel (earbuds must be paired to the Mac first; see [docs/transport.md](docs/transport.md)).
+
+```bash
+a30 upload brown-noise.wav "Brown Noise"
+```
+
+`a30 upload` encodes the WAV with ffmpeg (must be installed) and stores it on the earbuds. Keep the earbuds awake in the open, plugged-in case next to the Mac during the transfer, then switch them to Local mode (double-tap the left bud) to listen.
 
 ## Check
 
