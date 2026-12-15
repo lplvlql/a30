@@ -4,9 +4,12 @@ Agent: Muse Code powered by muse-ember-1.1
 
 ## Map
 
-- `docs/viability.md`: known protocol, unknowns, capture plan, kill criteria. Read before touching transport.
+- `docs/viability.md`: known protocol, unknowns, capture plan, kill criteria.
+- `docs/transfer.md`: captured audio transfer framing and SBC payload. Read before touching replay.
+- `docs/transport.md`: verified Mac transport facts (bridged peripheral, service/characteristic ids).
 - `src/packet.zig`: Soundcore framing and checksum, with hand-computed test vectors.
-- `src/main.zig`: CLI entry; commands are stubs until the capture settles the transport.
+- `src/bt_shim.m`: the one platform-language file (CoreBluetooth); all protocol logic stays in Zig.
+- `src/main.zig`: CLI entry; `info` works on hardware, other commands are stubs.
 
 ## Commands
 

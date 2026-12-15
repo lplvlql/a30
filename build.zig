@@ -13,6 +13,10 @@ pub fn build(b: *std.Build) void {
             .link_libc = true,
         }),
     });
+    // CoreBluetooth shim (src/bt_shim.m): the one platform-language file.
+    exe.root_module.addCSourceFile(.{ .file = b.path("src/bt_shim.m"), .flags = &.{ "-ObjC" } });
+    exe.root_module.linkFramework("Foundation", .{});
+    exe.root_module.linkFramework("CoreBluetooth", .{});
     b.installArtifact(exe);
 
     const run_step = b.step("run", "Run the a30 CLI");
@@ -27,6 +31,9 @@ pub fn build(b: *std.Build) void {
             .link_libc = true,
         }),
     });
+    t.root_module.addCSourceFile(.{ .file = b.path("src/bt_shim.m"), .flags = &.{ "-ObjC" } });
+    t.root_module.linkFramework("Foundation", .{});
+    t.root_module.linkFramework("CoreBluetooth", .{});
     const run = b.addRunArtifact(t);
     test_step.dependOn(&run.step);
 }
