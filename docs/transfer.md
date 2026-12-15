@@ -20,7 +20,7 @@ two unseen tracks is still worth having before replay.
 
 - Control: GATT over Classic, service per soundcore-utilities;
   phone writes characteristic handle 0xA102, earbuds notify 0xA105.
-  Framing as in docs/viability.md; every frame in this capture
+  Framing as implemented in src/packet.zig; every frame in this capture
   checksums correctly. Commands seen: 01 01 (state, 150-byte reply
   confirms firmware strings `01.07`), 01 A6 (phone sends 10 bytes:
   `c785206b0a ffffffff 0a`; empty ack), 14 01/14 02 (alarms),
@@ -78,7 +78,7 @@ blocking replay.
 
 ## Replay verified (Gate 1, Dec 2026)
 
-`a30 replay` resends the captured transfer from the Mac over the
+A verbatim resend of the captured transfer from the Mac over the
 bridged CoreBluetooth peripheral (docs/transport.md) and the
 earbuds ack the full sequence (98, 91, 8D, 87, 19×83, 84, 93) and
 play the sound in Local mode (owner-verified by ear). Details that
@@ -98,10 +98,6 @@ mattered:
 - Pacing mirrors the capture (~20 ms between data writes, pauses
   after 0x82/0x88/0x92). Faster pacing loses windows (0x84 nacks
   instead of 0x83 for those windows).
-
-Captured manifests live in gitignored `captures/replay.bin`
-generated from `captures/raw.txt`; regenerate with the parser
-scripts noted in git history if the capture is ever replaced.
 
 ## Checksums (solved Dec 2026)
 

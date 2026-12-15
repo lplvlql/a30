@@ -99,7 +99,7 @@ fn runInfo(alloc: std.mem.Allocator) !u8 {
     return 0;
 }
 
-const ReplayCtx = struct {
+const SendCtx = struct {
     ack_counts: [256]u32,
     ctrl_count: u32,
     first_ms: u64 = 0,
@@ -107,7 +107,7 @@ const ReplayCtx = struct {
 };
 
 fn onSessionData(kind: c_int, data: [*]const u8, len: c_int, raw_ctx: ?*anyopaque) callconv(.c) void {
-    const ctx: *ReplayCtx = @ptrCast(@alignCast(raw_ctx.?));
+    const ctx: *SendCtx = @ptrCast(@alignCast(raw_ctx.?));
     if (kind == 1 and len > 0) {
         ctx.ack_counts[data[0]] += 1;
         // Commit ack: 0x93 with status byte 01 means the earbuds stored the sound.
@@ -151,7 +151,7 @@ fn crc16(data: []const u8) u16 {
 const Rec = struct { op: u8, payload: []const u8 };
 
 fn sendRecords(alloc: std.mem.Allocator, recs: []const Rec) !u8 {
-    var ctx: ReplayCtx = undefined;
+    var ctx: SendCtx = undefined;
     @memset(&ctx.ack_counts, 0);
     ctx.ctrl_count = 0;
     ctx.first_ms = 0;
@@ -159,7 +159,7 @@ fn sendRecords(alloc: std.mem.Allocator, recs: []const Rec) !u8 {
     var err_buf: [256]u8 = undefined;
     @memset(&err_buf, 0);
     if (a30_bt_open_session(onSessionData, &ctx, &err_buf, @intCast(err_buf.len), 30) != 0) {
-        std.debug.print("a30 replay: open failed: {s}\n", .{errText(&err_buf)});
+        std.debug.print("a30: open failed: {s}\n", .{errText(&err_buf)});
         return 1;
     }
     defer a30_bt_close_session();
@@ -181,7 +181,7 @@ fn sendRecords(alloc: std.mem.Allocator, recs: []const Rec) !u8 {
         _ = a30_bt_write_control(frame.ptr, @intCast(frame.len));
         a30_bt_pump(400);
     }
-    std.debug.print("replay: preamble done, control notifications so far: {d}\n", .{ctx.ctrl_count});
+    std.debug.print("send: preamble done, control notifications so far: {d}\n", .{ctx.ctrl_count});
 
     var value_buf: [1024]u8 = undefined;
     for (recs, 0..) |rec, idx| {
@@ -225,11 +225,11 @@ fn sendRecords(alloc: std.mem.Allocator, recs: []const Rec) !u8 {
         }
     }
     a30_bt_pump(4000);
-    std.debug.print("replay: ack counts (audio):", .{});
+    std.debug.print("send: ack counts (audio):", .{});
     for (ctx.ack_counts, 0..) |n, op| {
         if (n > 0) std.debug.print(" {X:0>2}={d}", .{ @as(u8, @intCast(op)), n });
     }
-    std.debug.print("\nreplay: control notifications: {d}\n", .{ctx.ctrl_count});
+    std.debug.print("\nsend: control notifications: {d}\n", .{ctx.ctrl_count});
     if (a30_bt_session_failed() != 0) return 1;
     if (ctx.committed) {
         std.debug.print("a30: earbuds accepted and stored the sound (commit ack 0x93)\n", .{});
@@ -237,37 +237,6 @@ fn sendRecords(alloc: std.mem.Allocator, recs: []const Rec) !u8 {
     }
     std.debug.print("a30: no commit ack (0x93) from the earbuds — the sound was NOT stored. Wake the earbuds (open/plug in the case, lid cycle) and retry.\n", .{});
     return 1;
-}
-
-fn runReplay(alloc: std.mem.Allocator, io: std.Io, path: []const u8) !u8 {
-    const file = std.Io.Dir.cwd().readFileAlloc(io, path, alloc, .limited(16 * 1024 * 1024)) catch |e| {
-        std.debug.print("a30 replay: cannot read {s}: {}\n", .{ path, e });
-        return 1;
-    };
-    if (file.len < 4) {
-        std.debug.print("a30 replay: {s} too short\n", .{path});
-        return 1;
-    }
-    const count = std.mem.readInt(u32, file[0..4], .little);
-    std.debug.print("replay: {d} records from {s}\n", .{ count, path });
-    var recs: std.ArrayList(Rec) = .empty;
-    var off: usize = 4;
-    for (0..count) |idx| {
-        if (off + 5 > file.len) {
-            std.debug.print("a30 replay: truncated manifest at record {d}\n", .{idx});
-            return 1;
-        }
-        const op = file[off];
-        const plen = std.mem.readInt(u32, file[off + 1 ..][0..4], .little);
-        off += 5;
-        if (off + plen > file.len) {
-            std.debug.print("a30 replay: bad record {d} len {d}\n", .{ idx, plen });
-            return 1;
-        }
-        recs.append(alloc, .{ .op = op, .payload = file[off .. off + plen] }) catch return 1;
-        off += plen;
-    }
-    return sendRecords(alloc, recs.items);
 }
 
 fn runUpload(alloc: std.mem.Allocator, io: std.Io, wav_path: []const u8, name_opt: ?[]const u8) !u8 {
@@ -394,9 +363,6 @@ pub fn main(init: std.process.Init) !u8 {
             \\Requirements: macOS, earbuds paired to this Mac (see README.md).
             \\The earbuds must be awake for the transfer: open case, plugged in,
             \\next to the Mac. Success prints "earbuds accepted and stored".
-            \\
-            \\Advanced: a30 replay [FILE] resends a captured transfer manifest
-            \\(default captures/replay.bin) — research tool, not needed to upload.
             \\See README.md and docs/transfer.md.
             \\
         , .{});
@@ -404,14 +370,10 @@ pub fn main(init: std.process.Init) !u8 {
     }
 
     if (std.mem.eql(u8, cmd, "info")) return runInfo(alloc);
-    if (std.mem.eql(u8, cmd, "replay")) {
-        const path = if (args.len > 2) args[2] else "captures/replay.bin";
-        return runReplay(alloc, init.io, path);
-    }
 
     if (std.mem.eql(u8, cmd, "upload")) {
         if (args.len < 3) {
-            std.debug.print("a30 upload: usage: a30 upload FILE.wav [NAME]\n", .{});
+            std.debug.print("a30 upload: usage: a30 upload FILE [NAME]\n", .{});
             return 1;
         }
         return runUpload(alloc, init.io, args[2], if (args.len > 3) args[3] else null);

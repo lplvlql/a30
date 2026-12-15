@@ -1,7 +1,7 @@
 const std = @import("std");
 
-// Soundcore packet framing, from captures documented in
-// docs/viability.md: 5-byte direction, command (2), total length
+// Soundcore packet framing, from captures (docs/transfer.md):
+// 5-byte direction, command (2), total length
 // (u16 LE, includes checksum), body, checksum (low byte of the sum
 // of all preceding bytes).
 

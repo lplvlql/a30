@@ -66,6 +66,5 @@ zig build test
 
 - [docs/transfer.md](docs/transfer.md): the captured transfer protocol and SBC payload, including the checksums the earbuds verify.
 - [docs/transport.md](docs/transport.md): the Mac CoreBluetooth transport and how the earbuds are found.
-- [docs/viability.md](docs/viability.md): the investigation record — what was unknown, how it was settled, and the licensing notes (wire facts only; no code copied from OpenSCQ30).
 
-`a30 replay` resends a captured stock transfer. It is a research tool used to prove the protocol, not needed for normal uploads.
+Licensing note: wire facts only (framing, command bytes, offsets) were taken from captures and from soundcore-utilities' MIT PROTOCOL.md. No code was copied from OpenSCQ30 (GPL-3.0).
