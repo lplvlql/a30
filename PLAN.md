@@ -1,6 +1,6 @@
 # Plan
 
-Next: replay the captured stock transfer and listen in Local mode.
+Next: substitute a short custom SBC payload in the captured envelope (Gate 2).
 
 ## Owner
 
@@ -9,8 +9,7 @@ Next: replay the captured stock transfer and listen in Local mode.
 
 ## Work
 
-1. Stock replay from a30, once transfer framing and envelope are understood enough to reproduce the capture. Preserve A's complete captured transfer first; if replay damages the stored track, restore A in the official app, and stop writes if that fails. Gate 1 done when the replayed track plays in Local mode with Bluetooth off.
-2. Substitute a short custom payload in the preserved envelope, adjusting only proven payload-dependent fields. Gate 2 done when the owner hears the correct sound looping offline with no bad termination or loop discontinuity. Only then finish `a30 upload FILE` and loop preparation for longer sounds.
+1. Substitute a short custom payload in the preserved envelope, adjusting only proven payload-dependent fields. Gate 2 done when the owner hears the correct sound looping offline with no bad termination or loop discontinuity. Only then finish `a30 upload FILE` and loop preparation for longer sounds.
 
 ## Open decisions
 

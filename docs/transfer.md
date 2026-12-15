@@ -76,6 +76,33 @@ near the capture date plus small fields. Whether these are stored
 sounds, transfer log entries, or alarms is unresolved; it is not
 blocking replay.
 
+## Replay verified (Gate 1, Dec 2026)
+
+`a30 replay` resends the captured transfer from the Mac over the
+bridged CoreBluetooth peripheral (docs/transport.md) and the
+earbuds ack the full sequence (98, 91, 8D, 87, 19×83, 84, 93) and
+play the sound in Local mode (owner-verified by ear). Details that
+mattered:
+
+- Session begins with 0x99 payload `00 00 00 01` (ack 0x9A), then
+  0x97/0x90/0x8C/0x80/0x86 as above. A short control preamble
+  (01 01, 01 A6, 14 02, 14 01, 15 03, 05 05) precedes audio.
+- Data windows: 17 writes of 0x85 totalling 8,192 payload bytes,
+  then a 0x82 checkpoint (`BEST` + 4 bytes), pause for the 0x83
+  ack (~0.5 s cadence overall). 19 windows.
+- End: 0x88 (empty) acked by 0x84, then 0x92 (4-byte payload)
+  acked by 0x93 after ~0.7 s. The 0x93 ack marks commit; without
+  it the stored slot stays empty and Local mode plays nothing.
+- Earbuds must be awake: in the open case next to the Mac worked
+  reliably; idle in ears they sleep and drop the link.
+- Pacing mirrors the capture (~20 ms between data writes, pauses
+  after 0x82/0x88/0x92). Faster pacing loses windows (0x84 nacks
+  instead of 0x83 for those windows).
+
+Captured manifests live in gitignored `captures/replay.bin`
+generated from `captures/raw.txt`; regenerate with the parser
+scripts noted in git history if the capture is ever replaced.
+
 ## Open items
 
 - Semantics of 0x97 payload byte, 0x8C/0x80 `BEST` blocks (likely
