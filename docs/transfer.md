@@ -103,6 +103,42 @@ Captured manifests live in gitignored `captures/replay.bin`
 generated from `captures/raw.txt`; regenerate with the parser
 scripts noted in git history if the capture is ever replaced.
 
+## Checksums (solved Dec 2026)
+
+- 0x82 checkpoint tail: CRC32 (IEEE, zlib) of the preceding
+  8,192-byte window of the 0x85 stream, little-endian, after the
+  ASCII `BEST`. Verified on both captured transfers.
+- 0x80 tail: CRC32 of the entire 0x85 stream (256-byte metadata +
+  audio), little-endian. Verified on all captured transfers.
+- 0x86 tail: CRC32 of the first 88 bytes of the 0x86 payload
+  itself. The 0x86 payload starts `58 00 00 00` (88) plus 3
+  pattern bytes, then zeros.
+- 0x8C payload is byte-identical across all captured transfers
+  (Crow Call, Flamingo, Cat Purr): constant header, no file
+  dependence found.
+
+Metadata block (256 bytes, inside the first 0x85 chunk): `1166`
+constant, track name at offset 24, duration field u16 at 89
+(half the SBC frame count), frame size u32 at 92 (128), sample
+rate u32 at 96 (16000), u32 at 104 (256). Bytes 108–111 and byte 8
+vary per transfer even for the same audio file (session-dependent;
+semantics unresolved). Byte 8 increments across transfers within
+one app session in capture1 (0x0C, 0x0D, 0x0E).
+
+## Substitution attempts (Gate 2, in progress)
+
+Custom tone (437.5 Hz sine, SBC mono 16 kHz/bitpool 60, exactly
+the stock frame format and length) swapped into the captured
+envelope: first with stock checksums (silence in Local mode),
+then with 0x80/0x82 CRCs recomputed (all 19 windows acked 0x83,
+but no 0x93 finalize ack and Local mode still silent). The stock
+replay of the same envelope plays fine, so the failure is in
+fields that depend on the audio or session that are not yet
+identified (candidates: metadata bytes 108–111, the 3 pattern
+bytes in the 0x86 header, byte 8). A second captured transfer
+(Cat Purr, captures/capture2.pklg) provides the differential
+datapoint.
+
 ## Open items
 
 - Semantics of 0x97 payload byte, 0x8C/0x80 `BEST` blocks (likely

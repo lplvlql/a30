@@ -196,7 +196,7 @@ fn runReplay(alloc: std.mem.Allocator, io: std.Io, path: []const u8) !u8 {
             break;
         }
     }
-    a30_bt_pump(2000);
+    a30_bt_pump(4000);
     std.debug.print("replay: ack counts (audio):", .{});
     for (ctx.ack_counts, 0..) |n, op| {
         if (n > 0) std.debug.print(" {X:0>2}={d}", .{ @as(u8, @intCast(op)), n });
