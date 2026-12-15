@@ -160,8 +160,11 @@ audio CRC was recomputed. The chain of isolations:
 encodes to SBC (mono, 16 kHz, 128-byte frames), builds the
 metadata block and transfer records, and sends them (504-byte
 writes, 8192-byte windows, ack-driven 0x83 waits). Verified on
-hardware: tone, 30 s and 60 s brown noise, and a synthesized
-60 s recorded loop all play in Local mode (owner-verified by ear).
+hardware: tone, 30 s and 60 s brown noise, and recorded audio
+mixed under rain and brown noise all play in Local mode
+(owner-verified by ear). An odd SBC frame count is rejected at
+commit (0x84 status `07`); the uploader drops the final 8 ms
+frame to stay even.
 
 Length limit: 60 s (stream 960,256 bytes, 118 windows) uploads
 and plays. 120 s (1,920,256 bytes) dies mid-transfer after

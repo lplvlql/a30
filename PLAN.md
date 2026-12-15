@@ -1,25 +1,24 @@
 # Plan
 
-Next: pick the final sound to leave on the earbuds.
+Done.
 
 ## Owner
 
-- Choose the stored sound: a synthesized "recorded" loop is on the earbuds now  a seamless 60 s Brown Noise loop is on the Desktop at `a30-brown-loop.wav`, ready to upload.
-- Only if a loop over 60 s is wanted: help pin the exact storage cap (between 60 s and 120 s; suspected ~1 MiB slot).
+- Nothing pending.
 
 ## Work
 
-1. Upload the chosen final sound and confirm it loops cleanly in Local mode.
+- None. `a30 upload FILE [NAME]` stores any audio file on the earbuds for Local mode, verified on hardware up to 60 s loops.
 
 ## Open decisions
 
-- Exact storage cap: only matters for loops over a minute.
+- Exact storage cap between 60 s and 120 s (suspected ~1 MiB slot); only matters if loops over a minute are wanted.
 
 Settled: capture-first approach (partner-reviewed); Mac
 CoreBluetooth transport and `a30 info` verified on hardware
-(docs/transport.md); Gate 1 verbatim replay plays; Gate 2
-passed once metadata bytes 108–109 (CRC-16/CCITT over the
-audio) were recomputed — `a30 upload` works end to end and
-60 s loops play in Local mode (docs/transfer.md). A30 Special
+(docs/transport.md); verbatim replay plays; custom upload works
+once metadata bytes 108–109 (CRC-16/CCITT over the audio) are
+recomputed; odd SBC frame counts are rejected at commit and the
+uploader trims the final frame (docs/transfer.md). A30 Special
 is the D1301 family, firmware 1.07/1.01. No Soundcore app
-needed after pairing.
+needed after one-time pairing to the Mac.

@@ -45,9 +45,12 @@ source=Bluetooth
 3. Earbuds out of the case and reachable. The phone holding a
    Classic connection is not a blocker for the bridged path.
 
-## Open
+## Audio transfer over this bearer
 
-- Audio-transfer characteristic discovery over this bearer: the
-  0xA002 pair from the iPhone capture needs mapping to UUIDs by
-  discovery during the replay step.
-- Debug `[bt]` logging goes to stderr and stays until replay works.
+The same bridged peripheral also carries the audio transfer
+characteristics, resolved by discovery in `src/bt_shim.m`;
+`a30 upload` and `a30 replay` run over them (docs/transfer.md).
+The earbuds must be awake for a transfer: open case next to the
+Mac works reliably; idle earbuds sleep after a few minutes and
+drop the link, so keep the case plugged in for long files and
+cycle the lid to wake them before a retry.

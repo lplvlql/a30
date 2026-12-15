@@ -4,6 +4,11 @@ Question: can a small standalone program put a custom looping sound
 (e.g. generated brown noise) onto the earbuds for Local mode, without
 the phone, by reimplementing the official app's transfer?
 
+Outcome (Dec 2026): resolved — custom audio uploads and plays in
+Local mode. `a30 upload FILE [NAME]` does the whole job; see
+README.md to use it and docs/transfer.md for how it works. This
+doc is kept as the record of the investigation that got there.
+
 Short answer: worth a capture-first spike. The control protocol is
 well reverse-engineered and the official app demonstrably transfers
 audio files to the earbuds. The transfer itself is undocumented, and

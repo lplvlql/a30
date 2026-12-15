@@ -103,12 +103,15 @@ const ReplayCtx = struct {
     ack_counts: [256]u32,
     ctrl_count: u32,
     first_ms: u64 = 0,
+    committed: bool = false,
 };
 
 fn onSessionData(kind: c_int, data: [*]const u8, len: c_int, raw_ctx: ?*anyopaque) callconv(.c) void {
     const ctx: *ReplayCtx = @ptrCast(@alignCast(raw_ctx.?));
     if (kind == 1 and len > 0) {
         ctx.ack_counts[data[0]] += 1;
+        // Commit ack: 0x93 with status byte 01 means the earbuds stored the sound.
+        if (data[0] == 0x93 and len >= 2 and data[1] == 1) ctx.committed = true;
         var ts: [2]i64 = .{ 0, 0 };
         _ = clock_gettime(1, &ts); // CLOCK_MONOTONIC
         const sec_ms: u64 = @as(u64, @bitCast(ts[0])) *% 1000;
@@ -152,6 +155,7 @@ fn sendRecords(alloc: std.mem.Allocator, recs: []const Rec) !u8 {
     @memset(&ctx.ack_counts, 0);
     ctx.ctrl_count = 0;
     ctx.first_ms = 0;
+    ctx.committed = false;
     var err_buf: [256]u8 = undefined;
     @memset(&err_buf, 0);
     if (a30_bt_open_session(onSessionData, &ctx, &err_buf, @intCast(err_buf.len), 30) != 0) {
@@ -226,7 +230,13 @@ fn sendRecords(alloc: std.mem.Allocator, recs: []const Rec) !u8 {
         if (n > 0) std.debug.print(" {X:0>2}={d}", .{ @as(u8, @intCast(op)), n });
     }
     std.debug.print("\nreplay: control notifications: {d}\n", .{ctx.ctrl_count});
-    return if (a30_bt_session_failed() != 0) 1 else 0;
+    if (a30_bt_session_failed() != 0) return 1;
+    if (ctx.committed) {
+        std.debug.print("a30: earbuds accepted and stored the sound (commit ack 0x93)\n", .{});
+        return 0;
+    }
+    std.debug.print("a30: no commit ack (0x93) from the earbuds — the sound was NOT stored. Wake the earbuds (open/plug in the case, lid cycle) and retry.\n", .{});
+    return 1;
 }
 
 fn runReplay(alloc: std.mem.Allocator, io: std.Io, path: []const u8) !u8 {
@@ -277,12 +287,20 @@ fn runUpload(alloc: std.mem.Allocator, io: std.Io, wav_path: []const u8, name_op
             return 1;
         },
     }
-    const sbc = enc.stdout;
+    var sbc = enc.stdout;
     if (sbc.len == 0 or sbc.len % 128 != 0) {
         std.debug.print("a30 upload: ffmpeg produced {d} bytes, not whole 128-byte SBC frames\n", .{sbc.len});
         return 1;
     }
+    // The earbuds reject odd frame counts at commit (0x84 status 07,
+    // verified on hardware): drop the final 8 ms frame to stay even.
+    if (sbc.len % 256 != 0) sbc = sbc[0 .. sbc.len - 128];
     const frames = sbc.len / 128;
+    // 60 s is the longest length proven on hardware; longer files die
+    // mid-transfer at the ~1 MiB storage slot (see docs/transfer.md).
+    if (frames > 7500) {
+        std.debug.print("a30 upload: warning: this file is over 60 seconds; the earbuds' storage may reject it mid-transfer. Trim it to 60 s or under for a reliable upload.\n", .{});
+    }
 
     const name = name_opt orelse blk: {
         var base = wav_path;
@@ -366,16 +384,20 @@ pub fn main(init: std.process.Init) !u8 {
 
     if (std.mem.eql(u8, cmd, "help") or std.mem.eql(u8, cmd, "--help")) {
         std.debug.print(
-            \\a30 — custom local sounds for the Soundcore Sleep A30 / A30 Special
+            \\a30 — put any audio file on the Soundcore Sleep A30 / A30 Special
+            \\earbuds for Local mode, no phone or Soundcore app needed.
             \\
-            \\  a30 info           read earbud state (01 01) over the control channel
-            \\  a30 replay [FILE]  resend a captured transfer manifest (default captures/replay.bin)
-            \\  a30 scan           list nearby A30 earbuds (not yet implemented)
-            \\  a30 local          switch to Local mode (not yet implemented)
-            \\  a30 bluetooth      switch to Bluetooth mode (not yet implemented)
-            \\  a30 upload FILE [NAME]  encode FILE.wav with ffmpeg and store it on the earbuds
+            \\  a30 upload FILE [NAME]  store FILE on the earbuds (NAME defaults
+            \\                          to the file name; keep loops to 60 s or under)
+            \\  a30 info                read earbud state (firmware, battery, source)
             \\
-            \\See docs/viability.md and docs/transfer.md.
+            \\Requirements: macOS, earbuds paired to this Mac (see README.md).
+            \\The earbuds must be awake for the transfer: open case, plugged in,
+            \\next to the Mac. Success prints "earbuds accepted and stored".
+            \\
+            \\Advanced: a30 replay [FILE] resends a captured transfer manifest
+            \\(default captures/replay.bin) — research tool, not needed to upload.
+            \\See README.md and docs/transfer.md.
             \\
         , .{});
         return 0;
@@ -393,13 +415,6 @@ pub fn main(init: std.process.Init) !u8 {
             return 1;
         }
         return runUpload(alloc, init.io, args[2], if (args.len > 3) args[3] else null);
-    }
-
-    if (std.mem.eql(u8, cmd, "scan") or std.mem.eql(u8, cmd, "local") or
-        std.mem.eql(u8, cmd, "bluetooth"))
-    {
-        std.debug.print("a30 {s}: not yet implemented — see docs/transfer.md for what blocks it\n", .{cmd});
-        return 1;
     }
 
     std.debug.print("a30: unknown command '{s}' (try a30 help)\n", .{cmd});
