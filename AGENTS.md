@@ -20,5 +20,5 @@
 
 - Zig 0.17.1 (the version this machine pins), stdlib only, libc linked for the Bluetooth work.
 - Never copy code from OpenSCQ30 (GPL-3.0). Wire facts only: framing, command bytes, offsets, reimplemented from captures and from soundcore-utilities' MIT PROTOCOL.md.
-- Hardware claims need the owner listening in Local mode: a commit ack (0x93) proves the earbuds stored the sound, not that it sounds right. Upload is proven up to 60 s; the exact storage cap between 60 s and 120 s (~1 MiB suspected) is unpinned.
+- Hardware claims need the owner listening in Local mode: a commit ack (0x93) proves the earbuds stored the sound, not that it sounds right. The storage cap is 60 s (owner decision); `upload` refuses longer files. Don't test past it.
 - Keep user audio files and captures out of git: `captures/` is ignored, and personal/test sounds live outside the repo.

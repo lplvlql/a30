@@ -1,8 +1,6 @@
 const std = @import("std");
 const packet = @import("packet.zig");
 
-extern fn clock_gettime(clk_id: c_int, tp: *[2]i64) c_int;
-
 extern fn a30_bt_open_session(
     on_data: *const fn (c_int, [*]const u8, c_int, ?*anyopaque) callconv(.c) void,
     ctx: ?*anyopaque,
@@ -100,9 +98,8 @@ fn runInfo(alloc: std.mem.Allocator) !u8 {
 }
 
 const SendCtx = struct {
-    ack_counts: [256]u32,
-    ctrl_count: u32,
-    first_ms: u64 = 0,
+    ack_counts: [256]u32 = @splat(0),
+    ctrl_count: u32 = 0,
     committed: bool = false,
 };
 
@@ -112,15 +109,6 @@ fn onSessionData(kind: c_int, data: [*]const u8, len: c_int, raw_ctx: ?*anyopaqu
         ctx.ack_counts[data[0]] += 1;
         // Commit ack: 0x93 with status byte 01 means the earbuds stored the sound.
         if (data[0] == 0x93 and len >= 2 and data[1] == 1) ctx.committed = true;
-        var ts: [2]i64 = .{ 0, 0 };
-        _ = clock_gettime(1, &ts); // CLOCK_MONOTONIC
-        const sec_ms: u64 = @as(u64, @bitCast(ts[0])) *% 1000;
-        const nsec_ms: u64 = @divTrunc(@as(u64, @bitCast(ts[1])), 1_000_000);
-        const now_ms: u64 = sec_ms +% nsec_ms;
-        if (ctx.first_ms == 0) ctx.first_ms = now_ms;
-        std.debug.print("ack t={d}ms op={X:0>2} len={d} hex=", .{ now_ms -% ctx.first_ms, data[0], len });
-        for (data[0..@intCast(len)]) |b| std.debug.print("{X:0>2}", .{b});
-        std.debug.print("\n", .{});
     } else {
         ctx.ctrl_count += 1;
     }
@@ -151,15 +139,11 @@ fn crc16(data: []const u8) u16 {
 const Rec = struct { op: u8, payload: []const u8 };
 
 fn sendRecords(alloc: std.mem.Allocator, recs: []const Rec) !u8 {
-    var ctx: SendCtx = undefined;
-    @memset(&ctx.ack_counts, 0);
-    ctx.ctrl_count = 0;
-    ctx.first_ms = 0;
-    ctx.committed = false;
+    var ctx: SendCtx = .{};
     var err_buf: [256]u8 = undefined;
     @memset(&err_buf, 0);
     if (a30_bt_open_session(onSessionData, &ctx, &err_buf, @intCast(err_buf.len), 30) != 0) {
-        std.debug.print("a30: open failed: {s}\n", .{errText(&err_buf)});
+        std.debug.print("a30: can't reach the earbuds ({s}). Open the case, plug it in, keep it next to the Mac and try again.\n", .{errText(&err_buf)});
         return 1;
     }
     defer a30_bt_close_session();
@@ -181,23 +165,16 @@ fn sendRecords(alloc: std.mem.Allocator, recs: []const Rec) !u8 {
         _ = a30_bt_write_control(frame.ptr, @intCast(frame.len));
         a30_bt_pump(400);
     }
-    std.debug.print("send: preamble done, control notifications so far: {d}\n", .{ctx.ctrl_count});
 
     var value_buf: [1024]u8 = undefined;
     for (recs, 0..) |rec, idx| {
         const ack83_before = ctx.ack_counts[0x83];
         const plen = rec.payload.len;
-        if (plen + 5 > value_buf.len) {
-            std.debug.print("send: record {d} too long ({d} bytes)\n", .{ idx, plen });
-            return 1;
-        }
+        std.debug.assert(plen + 5 <= value_buf.len); // records are built at most 504 bytes
         value_buf[0] = rec.op;
         std.mem.writeInt(u32, value_buf[1..5], @intCast(plen), .little);
         @memcpy(value_buf[5 .. 5 + plen], rec.payload);
-        if (a30_bt_write_audio(&value_buf, @intCast(plen + 5)) != 0) {
-            std.debug.print("send: write failed at record {d}\n", .{idx});
-            break;
-        }
+        if (a30_bt_write_audio(&value_buf, @intCast(plen + 5)) != 0) break;
         // Pacing: short pump between data writes; after each 0x82
         // checkpoint wait for its 0x83 ack (up to 2 s) instead of a
         // fixed delay, so long files finish before the earbuds sleep.
@@ -210,32 +187,21 @@ fn sendRecords(alloc: std.mem.Allocator, recs: []const Rec) !u8 {
                     waited += 30;
                     if (a30_bt_session_failed() != 0) break;
                 }
-                if (ctx.ack_counts[0x9A] == 0 and ctx.ctrl_count <= 1) {
-                    std.debug.print("send: earbuds not responding — wake them (lid cycle) and retry\n", .{});
-                    return 1;
-                }
+                if (ctx.ack_counts[0x9A] == 0 and ctx.ctrl_count <= 1) break; // not responding: asleep
+                std.debug.print("\ra30: sending {d}%", .{idx * 100 / recs.len});
             },
             0x88, 0x92 => a30_bt_pump(500),
             else => a30_bt_pump(250),
         }
-        if (idx % 64 == 0) std.debug.print("send: {d}/{d} (op {X:0>2})\n", .{ idx, recs.len, rec.op });
-        if (a30_bt_session_failed() != 0) {
-            std.debug.print("send: session failed at record {d}\n", .{idx});
-            break;
-        }
+        if (a30_bt_session_failed() != 0) break;
     }
     a30_bt_pump(4000);
-    std.debug.print("send: ack counts (audio):", .{});
-    for (ctx.ack_counts, 0..) |n, op| {
-        if (n > 0) std.debug.print(" {X:0>2}={d}", .{ @as(u8, @intCast(op)), n });
-    }
-    std.debug.print("\nsend: control notifications: {d}\n", .{ctx.ctrl_count});
-    if (a30_bt_session_failed() != 0) return 1;
+    std.debug.print("\n", .{});
     if (ctx.committed) {
-        std.debug.print("a30: earbuds accepted and stored the sound (commit ack 0x93)\n", .{});
+        std.debug.print("a30: done. The earbuds stored the sound; switch to Local mode to hear it.\n", .{});
         return 0;
     }
-    std.debug.print("a30: no commit ack (0x93) from the earbuds — the sound was NOT stored. Wake the earbuds (open/plug in the case, lid cycle) and retry.\n", .{});
+    std.debug.print("a30: the earbuds didn't store the sound. Wake them (close and open the case lid, case plugged in) and try again.\n", .{});
     return 1;
 }
 
@@ -265,10 +231,11 @@ fn runUpload(alloc: std.mem.Allocator, io: std.Io, wav_path: []const u8, name_op
     // verified on hardware): drop the final 8 ms frame to stay even.
     if (sbc.len % 256 != 0) sbc = sbc[0 .. sbc.len - 128];
     const frames = sbc.len / 128;
-    // 60 s is the longest length proven on hardware; longer files die
-    // mid-transfer at the ~1 MiB storage slot (see docs/transfer.md).
+    // The earbuds hold 60 s (7,500 frames of 8 ms); longer transfers die
+    // partway (docs/transfer.md).
     if (frames > 7500) {
-        std.debug.print("a30 upload: warning: this file is over 60 seconds; the earbuds' storage may reject it mid-transfer. Trim it to 60 s or under for a reliable upload.\n", .{});
+        std.debug.print("a30 upload: {s} is longer than 60 seconds, the most a30 sends. Trim it and try again.\n", .{wav_path});
+        return 1;
     }
 
     const name = name_opt orelse blk: {
@@ -298,7 +265,7 @@ fn runUpload(alloc: std.mem.Allocator, io: std.Io, wav_path: []const u8, name_op
     const stream = try alloc.alloc(u8, 256 + sbc.len);
     @memcpy(stream[0..256], &meta);
     @memcpy(stream[256..], sbc);
-    std.debug.print("upload: {s} as \"{s}\": {d} frames ({d:.1} s), stream {d} bytes\n", .{ wav_path, name[0..name_len], frames, @as(f64, @floatFromInt(frames)) * 128.0 / 16000.0, stream.len });
+    std.debug.print("a30: sending \"{s}\" ({d:.1} s); keep the case open and next to the Mac.\n", .{ name[0..name_len], @as(f64, @floatFromInt(frames)) * 128.0 / 16000.0 });
 
     var recs: std.ArrayList(Rec) = .empty;
     try recs.append(alloc, .{ .op = 0x99, .payload = &.{ 0, 0, 0, 1 } });
@@ -357,13 +324,11 @@ pub fn main(init: std.process.Init) !u8 {
             \\earbuds for Local mode, no phone or Soundcore app needed.
             \\
             \\  a30 upload FILE [NAME]  store FILE on the earbuds (NAME defaults
-            \\                          to the file name; keep loops to 60 s or under)
+            \\                          to the file name; up to 60 seconds)
             \\  a30 info                read earbud state (firmware, battery, source)
             \\
-            \\Requirements: macOS, earbuds paired to this Mac (see README.md).
-            \\The earbuds must be awake for the transfer: open case, plugged in,
-            \\next to the Mac. Success prints "earbuds accepted and stored".
-            \\See README.md and docs/transfer.md.
+            \\Needs a Mac with the earbuds paired. For an upload, keep the earbuds
+            \\awake: open case, plugged in, next to the Mac. See README.md.
             \\
         , .{});
         return 0;

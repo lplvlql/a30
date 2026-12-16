@@ -1,70 +1,56 @@
 # a30
 
-Put any audio file on Soundcore Sleep A30 / A30 Special earbuds for Local mode, without the phone or the Soundcore app.
+Put any audio file of up to 60 seconds on Soundcore Sleep A30 / A30 Special earbuds as their Local mode sound, without the phone or the Soundcore app.
 
-This is a small Mac command-line tool. It encodes your file the way the earbuds store it, sends it over Bluetooth, and the earbuds play it as their Local mode sound — no phone needed after a one-time pairing.
+## Run
 
-## You need
-
-- A Mac.
-- Soundcore Sleep A30 or A30 Special earbuds (model D1301 family; tested on a D1301ZB1 Special, buds firmware 1.07 / case 1.01).
-- [Zig](https://ziglang.org) 0.17.1 and [ffmpeg](https://ffmpeg.org) installed (`brew install zig ffmpeg`).
-- The earbuds paired to your Mac, once: System Settings → Bluetooth → pair the earbuds. macOS may also ask for Bluetooth permission for your terminal app; allow it.
-
-## Build
+You need a Mac, the earbuds (D1301 family; tested on a D1301ZB1 Special, buds firmware 1.07, case 1.01), and [Zig](https://ziglang.org) 0.17.1 and [ffmpeg](https://ffmpeg.org) (`brew install zig ffmpeg`). Pair the earbuds to the Mac once in System Settings → Bluetooth, and allow Bluetooth for your terminal app if macOS asks.
 
 ```bash
 zig build
 ```
 
-This puts the program at `./zig-out/bin/a30`. The commands below write it as `a30`; use the full path or add `zig-out/bin` to your `PATH`.
+This puts the program at `./zig-out/bin/a30`.
 
-## Upload a sound
+### Upload a sound
 
-1. Put the earbuds in their open case, plugged in (a cable to power helps), next to the Mac. Awake earbuds are essential: idle earbuds fall asleep in a few minutes and the transfer fails.
+1. Put the earbuds in their open case, plugged in, next to the Mac. They must be awake: idle earbuds fall asleep after a few minutes and the transfer fails.
 2. Run:
 
 ```bash
-a30 upload path/to/your-sound.wav "Sound Name"
+./zig-out/bin/a30 upload path/to/your-sound.wav "Sound Name"
 ```
 
-The name is optional — without it, the file name is used. Any audio file ffmpeg can read works (WAV, MP3, and so on); the tool converts it to mono 16 kHz SBC, the format the earbuds store. A 60-second loop takes about two minutes to send.
+The name is optional; without it, the file name is used. Any file ffmpeg reads works (WAV, MP3 and so on). a30 accepts sounds up to **60 seconds**; a longer file is refused, so trim it first. A 60-second sound takes about two minutes to send.
 
-3. Wait for success. The tool prints `a30: earbuds accepted and stored the sound (commit ack 0x93)` when the earbuds confirm they stored it. If it instead says no commit ack arrived, the sound was not stored: wake the earbuds (close and open the case lid, or plug the case in), then run the same command again.
-4. Listen with the buds in your ears in Local mode (double-tap the left bud to switch, per the earbuds' normal controls). Local mode plays with Bluetooth off, so no phone is involved.
+3. Wait for `a30: done`. If it says the earbuds didn't store the sound, wake them (close and open the case lid, case plugged in) and run the same command again.
+4. Put the earbuds in and switch to Local mode (double-tap the left bud) to hear it.
 
-Only one sound is stored at a time: each successful upload replaces the previous one. To put a stock sound back at any point, use the Soundcore app once (Audio Library → Transfer) — a30 never touches firmware, only the stored sound.
+Each upload replaces the previous sound. The sound repeats from the start when it ends, so for a seamless loop use a file whose end joins its start smoothly. To get a stock sound back, use the Soundcore app once (Audio Library → Transfer); a30 never touches firmware.
 
-## Limits
-
-- Keep loops to **60 seconds or under**. 60 s uploads and plays reliably. Longer files (tested at 120 s) die partway through because the earbuds' storage slot holds roughly 1 MiB; the exact cap between 60 s and 120 s is unpinned. The tool warns if your file is over 60 s.
-- The sound starts again from the beginning when it ends. For a seamless loop, use a file whose end joins its start smoothly (for example, generated noise loops naturally; for recordings, trim the file so the loop point is quiet-to-quiet).
-- One-time playback note: the acceptance message above proves the earbuds stored the sound; hearing it in Local mode is the final check, and is a human step by design.
-
-## Check the earbuds
+### Check the earbuds
 
 ```bash
-a30 info
+./zig-out/bin/a30 info
 ```
 
-Prints firmware versions, battery, and whether the source is Local or Bluetooth. This also confirms the earbuds are reachable before a long upload.
+Prints firmware versions, battery, and whether the source is Local or Bluetooth. It also confirms the earbuds are reachable before an upload.
 
-## Troubleshooting
+### Troubleshooting
 
-- **"open failed" or no response**: earbuds asleep or out of range. Plug in the case, open the lid, keep the buds next to the Mac, and retry. A lid close/open cycle wakes them.
-- **Case shows a stuck "transferring" status after a failed upload**: close and open the lid to clear it, then retry.
-- **Transfer stops partway on a long file**: almost certainly the ~1 MiB slot (see Limits). Trim to 60 s or under.
-- **Stored but silent in Local mode**: re-run the upload and watch for the acceptance message; without it, nothing was stored. Also confirm you are actually in Local mode, not Bluetooth.
+- **Can't reach the earbuds**: they're asleep or out of range. Plug in the case, open the lid, keep it next to the Mac, and retry.
+- **The case is stuck on "transferring"** after a failed upload: close and open the lid, then retry.
+- **Stored but silent**: make sure you're in Local mode, not Bluetooth.
 
-## Check (for contributors)
+## Check
 
 ```bash
 zig build test
 ```
 
-## How it works
+## Docs
 
-- [docs/transfer.md](docs/transfer.md): the captured transfer protocol and SBC payload, including the checksums the earbuds verify.
-- [docs/transport.md](docs/transport.md): the Mac CoreBluetooth transport and how the earbuds are found.
+- [docs/transfer.md](docs/transfer.md): the transfer protocol and SBC payload, including the checksums the earbuds verify.
+- [docs/transport.md](docs/transport.md): the Mac Bluetooth transport and how the earbuds are found.
 
-Licensing note: wire facts only (framing, command bytes, offsets) were taken from captures and from soundcore-utilities' MIT PROTOCOL.md. No code was copied from OpenSCQ30 (GPL-3.0).
+Wire facts only (framing, command bytes, offsets) came from captures and from soundcore-utilities' MIT PROTOCOL.md; no code was copied from OpenSCQ30 (GPL-3.0).
