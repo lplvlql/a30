@@ -73,8 +73,8 @@ it in Local mode is the final check.
 ## Limits
 
 - One sound at a time; each upload replaces the last.
-- The cap is 60 s (7,500 frames, stream 960,256 bytes), settled by
-  the owner. 60 s uploads and plays; 120 s died mid-transfer at
+- The cap is 60 s (7,500 frames, stream 960,256 bytes), a
+  deliberate limit. 60 s uploads and plays; 120 s died mid-transfer at
   about 1.05 MB. `upload` refuses anything longer than 60 s.
 - Earbuds sleep after 2–3 idle minutes and drop the link, so they
   must be awake: open case, plugged in, next to the Mac.

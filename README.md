@@ -54,3 +54,5 @@ zig build test
 - [docs/transport.md](docs/transport.md): the Mac Bluetooth transport and how the earbuds are found.
 
 Wire facts only (framing, command bytes, offsets) came from captures and from soundcore-utilities' MIT PROTOCOL.md; no code was copied from OpenSCQ30 (GPL-3.0).
+
+Not affiliated with or endorsed by Anker or Soundcore; the names are theirs. Use at your own risk: a30 writes only the Local mode sound, never firmware, and the Soundcore app can always restore a stock sound.

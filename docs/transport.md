@@ -1,12 +1,12 @@
 # Mac transport (verified on hardware, Dec 2026)
 
-`a30 info` reads real state from the owner's A30 Special over
+`a30 info` reads real state from an A30 Special over
 CoreBluetooth, via the small ObjC shim in `src/bt_shim.m` under the
 Zig CLI. Packet framing and parsing stay in Zig (`src/packet.zig`);
 the shim only connects, discovers, subscribes, writes one frame,
 and forwards notify values.
 
-Verified output on the owner's earbuds:
+Verified output (serial masked):
 
 ```
 firmware left=01.07 right=01.07
@@ -37,7 +37,7 @@ source=Bluetooth
   the same logical service on the other bearer. Keep both ids in
   the retrieve list; resolve characteristics only by discovery.
 
-## Owner prerequisites (one-time)
+## Prerequisites (one-time)
 
 1. Grant Bluetooth permission to the hosting app
    (System Settings > Privacy & Security > Bluetooth).
