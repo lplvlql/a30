@@ -1,6 +1,5 @@
 # a30
 
-Agent: Muse Code powered by muse-ember-1.1
 
 ## Map
 
