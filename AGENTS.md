@@ -9,7 +9,7 @@
 - `src/packet.zig`: Soundcore framing and checksum, with hand-computed test vectors.
 - `src/sbc.zig`: our SBC encoder for the earbuds' one profile (no ffmpeg; input decoded by macOS `afconvert`).
 - `src/bt_shim.m`: the one platform-language file (CoreBluetooth); all protocol logic stays in Zig.
-- `src/main.zig`: CLI — `FILE [NAME]` puts a sound on the earbuds, `info` (works on hardware).
+- `src/main.zig`: CLI — `a30 FILE [NAME]` puts a sound on the earbuds; that is the only command.
 
 ## Commands
 

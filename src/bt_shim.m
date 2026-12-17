@@ -1,18 +1,14 @@
-// Minimal CoreBluetooth shim for the Mac CLI, plus audio-transfer session.
-// Two one-shot APIs share one delegate:
-//  - a30_bt_run: connect, subscribe control notify, write one frame,
-//    forward notify values to a C callback until it returns 1. (info)
-//  - a30_bt_open_session / write / pump / close: subscribe control and
-//    audio characteristics, let Zig drive writes and pacing. (replay)
+// Minimal CoreBluetooth shim for the Mac CLI's audio-transfer session:
+// a30_bt_open_session / write / pump / close subscribe the control and
+// audio characteristics and let Zig drive writes and pacing.
 // Handles are never hardcoded; characteristics are chosen by exact
-// UUID with first-match fallbacks, and candidates are logged to stderr.
+// UUID with first-match fallbacks.
 #import <Foundation/Foundation.h>
 #import <CoreBluetooth/CoreBluetooth.h>
 #include <string.h>
 #include <stdio.h>
 #include <time.h>
 
-typedef int (*a30_cb)(const unsigned char *data, int len, void *ctx);
 typedef void (*a30_sess_cb)(int kind, const unsigned char *data, int len, void *ctx);
 
 @interface A30Delegate : NSObject <CBCentralManagerDelegate, CBPeripheralDelegate>
@@ -23,13 +19,9 @@ typedef void (*a30_sess_cb)(int kind, const unsigned char *data, int len, void *
 @property(nonatomic, strong) CBCharacteristic *fallbackWrite;
 @property(nonatomic, strong) CBCharacteristic *fallbackNotify;
 @property(nonatomic, strong) CBCharacteristic *fallbackAudio;
-@property(nonatomic, assign) a30_cb cb;
 @property(nonatomic, assign) a30_sess_cb sessCb;
 @property(nonatomic, assign) void *ctx;
-@property(nonatomic, assign) const unsigned char *frame;
-@property(nonatomic, assign) int frameLen;
 @property(nonatomic, assign) int done;
-@property(nonatomic, assign) int sessionMode;
 @property(nonatomic, assign) int ctrlReady;
 @property(nonatomic, assign) int audioReady;
 @property(nonatomic, assign) int servicesLeft;
@@ -140,61 +132,32 @@ typedef void (*a30_sess_cb)(int kind, const unsigned char *data, int len, void *
     if (!self.audioChar) self.audioChar = self.fallbackAudio;
     if (!self.done && !self.subscribed) {
         self.subscribed = 1;
-        if (self.sessionMode) {
-            if (!self.writeChar || !self.notifyChar || !self.audioChar) {
-                self.err = @"missing characteristics";
-                self.done = 1;
-                return;
-            }
-            [periph setNotifyValue:YES forCharacteristic:self.notifyChar];
-            [periph setNotifyValue:YES forCharacteristic:self.audioChar];
-        } else if (self.writeChar && self.notifyChar) {
-            [periph setNotifyValue:YES forCharacteristic:self.notifyChar];
-        } else {
-            self.err = @"missing control characteristics";
+        if (!self.writeChar || !self.notifyChar || !self.audioChar) {
+            self.err = @"missing characteristics";
             self.done = 1;
+            return;
         }
+        [periph setNotifyValue:YES forCharacteristic:self.notifyChar];
+        [periph setNotifyValue:YES forCharacteristic:self.audioChar];
     }
 }
 
 - (void)peripheral:(CBPeripheral *)periph
     didUpdateNotificationStateForCharacteristic:(CBCharacteristic *)characteristic
                                           error:(NSError *)error {
-    if (self.sessionMode) {
-        if (error) { self.err = @"notify subscribe failed"; self.done = 1; return; }
-        if (characteristic == self.notifyChar && characteristic.isNotifying) self.ctrlReady = 1;
-        if (characteristic == self.audioChar && characteristic.isNotifying) self.audioReady = 1;
-        return;
-    }
-    if (characteristic != self.notifyChar) return;
-    if (error || !characteristic.isNotifying) {
-        self.err = @"notify subscribe failed";
-        self.done = 1;
-        return;
-    }
-    NSData *data = [NSData dataWithBytes:self.frame length:self.frameLen];
-    CBCharacteristicWriteType type = (self.writeChar.properties & CBCharacteristicPropertyWriteWithoutResponse)
-        ? CBCharacteristicWriteWithoutResponse : CBCharacteristicWriteWithResponse;
-    [periph writeValue:data forCharacteristic:self.writeChar type:type];
+    if (error) { self.err = @"notify subscribe failed"; self.done = 1; return; }
+    if (characteristic == self.notifyChar && characteristic.isNotifying) self.ctrlReady = 1;
+    if (characteristic == self.audioChar && characteristic.isNotifying) self.audioReady = 1;
 }
 
 - (void)peripheral:(CBPeripheral *)periph
     didUpdateValueForCharacteristic:(CBCharacteristic *)characteristic
                               error:(NSError *)error {
-    if (self.sessionMode) {
-        if (characteristic != self.notifyChar && characteristic != self.audioChar) return;
-        if (error) return;
-        int kind = characteristic == self.audioChar ? 1 : 0;
-        NSData *d = characteristic.value;
-        if (self.sessCb) self.sessCb(kind, (const unsigned char *)d.bytes, (int)d.length, self.ctx);
-        return;
-    }
-    if (characteristic != self.notifyChar) return;
-    if (error) { self.err = @"notify read failed"; self.done = 1; return; }
+    if (characteristic != self.notifyChar && characteristic != self.audioChar) return;
+    if (error) return;
+    int kind = characteristic == self.audioChar ? 1 : 0;
     NSData *d = characteristic.value;
-    if (self.cb && self.cb((const unsigned char *)d.bytes, (int)d.length, self.ctx) == 1) {
-        self.done = 1;
-    }
+    if (self.sessCb) self.sessCb(kind, (const unsigned char *)d.bytes, (int)d.length, self.ctx);
 }
 
 @end
@@ -214,35 +177,9 @@ static int finishErr(char *errBuf, int errLen, NSString *err) {
     return -1;
 }
 
-int a30_bt_run(const unsigned char *frame, int frameLen,
-               int (*onData)(const unsigned char *, int, void *), void *ctx,
-               char *errBuf, int errLen, int timeoutSec) {
-    A30Delegate *del = [[A30Delegate alloc] init];
-    del.cb = onData;
-    del.ctx = ctx;
-    del.frame = frame;
-    del.frameLen = frameLen;
-    CBCentralManager *mgr = [[CBCentralManager alloc] initWithDelegate:del
-                                                                 queue:nil
-                                                               options:@{CBCentralManagerOptionShowPowerAlertKey: @YES}];
-    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeoutSec];
-    pumpUntil(^{ return del.done == 1; }, deadline);
-    int ok;
-    if (!del.done) {
-        ok = finishErr(errBuf, errLen, @"timeout waiting for device reply");
-    } else if (del.err) {
-        ok = finishErr(errBuf, errLen, del.err);
-    } else {
-        ok = 0;
-    }
-    if (del.periph) [mgr cancelPeripheralConnection:del.periph];
-    return ok;
-}
-
 int a30_bt_open_session(void (*onData)(int, const unsigned char *, int, void *), void *ctx,
                         char *errBuf, int errLen, int timeoutSec) {
     gDel = [[A30Delegate alloc] init];
-    gDel.sessionMode = 1;
     gDel.sessCb = onData;
     gDel.ctx = ctx;
     gMgr = [[CBCentralManager alloc] initWithDelegate:gDel
@@ -263,13 +200,6 @@ static int writeToChar(CBCharacteristic *ch, const unsigned char *data, int len)
     CBCharacteristicWriteType type = (ch.properties & CBCharacteristicPropertyWriteWithoutResponse)
         ? CBCharacteristicWriteWithoutResponse : CBCharacteristicWriteWithResponse;
     [gDel.periph writeValue:d forCharacteristic:ch type:type];
-    return 0;
-}
-
-static int writeAudioWR(const unsigned char *data, int len) {
-    if (!gDel || !gDel.periph || !gDel.audioChar) return -1;
-    NSData *d = [NSData dataWithBytes:data length:len];
-    [gDel.periph writeValue:d forCharacteristic:gDel.audioChar type:CBCharacteristicWriteWithResponse];
     return 0;
 }
 

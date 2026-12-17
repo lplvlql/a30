@@ -15,89 +15,6 @@ extern fn a30_bt_pump(millis: c_int) callconv(.c) void;
 extern fn a30_bt_session_failed() callconv(.c) c_int;
 extern fn a30_bt_close_session() callconv(.c) void;
 
-extern fn a30_bt_run(
-    frame: [*]const u8,
-    frame_len: c_int,
-    on_data: *const fn ([*]const u8, c_int, ?*anyopaque) callconv(.c) c_int,
-    ctx: ?*anyopaque,
-    err_buf: [*]u8,
-    err_len: c_int,
-    timeout_sec: c_int,
-) callconv(.c) c_int;
-
-const InfoCtx = struct {
-    alloc: std.mem.Allocator,
-    buf: std.ArrayList(u8) = .empty,
-    state_body: ?[]u8 = null,
-};
-
-fn onNotify(data: [*]const u8, len: c_int, raw_ctx: ?*anyopaque) callconv(.c) c_int {
-    const ctx: *InfoCtx = @ptrCast(@alignCast(raw_ctx.?));
-    ctx.buf.appendSlice(ctx.alloc, data[0..@intCast(len)]) catch return 0;
-    while (ctx.buf.items.len >= 10) {
-        const pkt = packet.parseInbound(ctx.buf.items) catch return 0;
-        if (!std.mem.eql(u8, &pkt.command, &.{ 0x01, 0x01 })) {
-            // Skip this frame and keep waiting for the state reply.
-            const total = pkt.body.len + 10;
-            const rest = ctx.buf.items[total..];
-            const keep = ctx.alloc.dupe(u8, rest) catch return 0;
-            defer ctx.alloc.free(keep);
-            ctx.buf.clearRetainingCapacity();
-            ctx.buf.appendSlice(ctx.alloc, keep) catch return 0;
-            continue;
-        }
-        if (pkt.body.len < 150) return 0;
-        ctx.state_body = ctx.alloc.dupe(u8, pkt.body) catch return 0;
-        return 1;
-    }
-    return 0;
-}
-
-fn printAscii(bytes: []const u8) void {
-    for (bytes) |b| {
-        std.debug.print("{c}", .{if (b >= 32 and b < 127) b else '?'});
-    }
-}
-
-fn runInfo(alloc: std.mem.Allocator) !u8 {
-    const frame = try packet.frameOutbound(alloc, .{ 0x01, 0x01 }, &.{});
-    defer alloc.free(frame);
-
-    var ctx = InfoCtx{ .alloc = alloc };
-    defer {
-        ctx.buf.deinit(alloc);
-        if (ctx.state_body) |b| alloc.free(b);
-    }
-    var err_buf: [256]u8 = undefined;
-    @memset(&err_buf, 0);
-    const rc = a30_bt_run(
-        frame.ptr,
-        @intCast(frame.len),
-        onNotify,
-        &ctx,
-        &err_buf,
-        @intCast(err_buf.len),
-        25,
-    );
-    if (rc != 0) {
-        const msg_len = std.mem.indexOfScalar(u8, &err_buf, 0) orelse err_buf.len;
-        std.debug.print("a30: can't reach the earbuds ({s}). Open the case, plug it in, keep it next to the Mac and try again.\n", .{err_buf[0..msg_len]});
-        return 1;
-    }
-    const body = ctx.state_body.?;
-    std.debug.print("firmware left=", .{});
-    printAscii(body[4..9]);
-    std.debug.print(" right=", .{});
-    printAscii(body[9..14]);
-    std.debug.print("\nserial=", .{});
-    printAscii(body[14..30]);
-    std.debug.print("\ncase firmware=", .{});
-    printAscii(body[36..41]);
-    std.debug.print("\nbattery raw left={d} right={d}\n", .{ body[2], body[3] });
-    std.debug.print("source={s}\n", .{if (body[65] == 1) "Local" else "Bluetooth"});
-    return 0;
-}
-
 const SendCtx = struct {
     ack_counts: [256]u32 = @splat(0),
     ctrl_count: u32 = 0,
@@ -358,21 +275,15 @@ pub fn main(init: std.process.Init) !u8 {
     if (std.mem.eql(u8, cmd, "help") or std.mem.eql(u8, cmd, "--help")) {
         std.debug.print(
             \\a30 FILE [NAME]  put a sound (up to 60 s) on the earbuds
-            \\a30 info         show firmware, battery and mode
-            \\
             \\Keep the earbuds in the open case, plugged in, next to the Mac.
             \\
         , .{});
         return 0;
     }
-
-    const is_info = std.mem.eql(u8, cmd, "info");
-    if (args.len > (if (is_info) @as(usize, 2) else 3)) {
+    if (args.len > 3) {
         std.debug.print("a30: too many words. Put a name with spaces in quotes: a30 FILE \"My Sound\"\n", .{});
         return 2;
     }
-    if (is_info) return runInfo(alloc);
-
     return runUpload(alloc, init.io, cmd, if (args.len > 2) args[2] else null);
 }
 

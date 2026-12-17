@@ -1,20 +1,14 @@
 # Mac transport (verified on hardware, Dec 2026)
 
-`a30 info` reads real state from an A30 Special over
-CoreBluetooth, via the small ObjC shim in `src/bt_shim.m` under the
-Zig CLI. Packet framing and parsing stay in Zig (`src/packet.zig`);
-the shim only connects, discovers, subscribes, writes one frame,
-and forwards notify values.
+`a30` talks to an A30 Special over CoreBluetooth via the small ObjC
+shim in `src/bt_shim.m` under the Zig CLI. Packet framing stays in
+Zig (`src/packet.zig`); the shim only connects, discovers,
+subscribes, writes, and forwards notify values.
 
-Verified output (serial masked):
-
-```
-firmware left=01.07 right=01.07
-serial=1301XXXXXXXXXXXX
-case firmware=01.01
-battery raw left=9 right=9
-source=Bluetooth
-```
+The control state reply (command 01 01, verified on hardware) holds
+battery left/right at body bytes 2 and 3, then (half-open ranges)
+firmware left [4,9) and right [9,14), serial [14,30), case firmware
+[36,41), and source at 65 (1 = Local).
 
 ## What the hardware actually presents
 

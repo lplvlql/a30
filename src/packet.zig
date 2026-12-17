@@ -5,13 +5,7 @@ const std = @import("std");
 // (u16 LE, includes checksum), body, checksum (low byte of the sum
 // of all preceding bytes).
 
-pub const outbound_header = [_]u8{ 0x08, 0xee, 0x00, 0x00, 0x00 };
-pub const inbound_header = [_]u8{ 0x09, 0xff, 0x00, 0x00, 0x01 };
-
-pub const Packet = struct {
-    command: [2]u8,
-    body: []const u8,
-};
+const outbound_header = [_]u8{ 0x08, 0xee, 0x00, 0x00, 0x00 };
 
 pub fn checksum(bytes: []const u8) u8 {
     var sum: u8 = 0;
@@ -30,17 +24,6 @@ pub fn frameOutbound(allocator: std.mem.Allocator, command: [2]u8, body: []const
     @memcpy(out[9 .. 9 + body.len], body);
     out[total - 1] = checksum(out[0 .. total - 1]);
     return out;
-}
-
-/// Parse one inbound packet; fails on bad header, length, or checksum.
-pub fn parseInbound(bytes: []const u8) !Packet {
-    const total: usize = 5 + 2 + 2 + 1;
-    if (bytes.len < total) return error.TooShort;
-    if (!std.mem.eql(u8, bytes[0..5], &inbound_header)) return error.BadHeader;
-    const len = std.mem.readInt(u16, bytes[7..9], .little);
-    if (len < total or bytes.len < len) return error.BadLength;
-    if (checksum(bytes[0 .. len - 1]) != bytes[len - 1]) return error.BadChecksum;
-    return .{ .command = bytes[5..7].*, .body = bytes[9 .. len - 1] };
 }
 
 fn expectEqual(expected: []const u8, actual: []const u8) !void {
@@ -68,18 +51,4 @@ test "frame set-local matches hand-computed bytes" {
     defer alloc.free(framed);
     // Sum before checksum: 08+ee+01+a9+0b+01 = 0x1ac, low byte 0xac.
     try expectEqual(framed, &.{ 0x08, 0xee, 0x00, 0x00, 0x00, 0x01, 0xa9, 0x0b, 0x00, 0x01, 0xac });
-}
-
-test "parse inbound round-trips and rejects corruption" {
-    // Inbound set-source ack: header, cmd 01 a9, len 11, body 01,
-    // checksum = low byte of (09+ff+01+a9+0b+01) = 0x1bf -> 0xbf.
-    const wire = [_]u8{ 0x09, 0xff, 0x00, 0x00, 0x01, 0x01, 0xa9, 0x0b, 0x00, 0x01, 0xbf };
-    const pkt = try parseInbound(&wire);
-    try std.testing.expectEqual([_]u8{ 0x01, 0xa9 }, pkt.command);
-    try expectEqual(&.{0x01}, pkt.body);
-
-    var bad = wire;
-    bad[bad.len - 1] = 0x00;
-    try std.testing.expectError(error.BadChecksum, parseInbound(&bad));
-    try std.testing.expectError(error.TooShort, parseInbound(wire[0..5]));
 }

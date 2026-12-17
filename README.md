@@ -6,17 +6,13 @@ Put your own sound (up to 60 seconds) on Soundcore Sleep A30 earbuds for Local m
 
 1. Download `a30-mac.zip` from the [latest release](https://github.com/lplvlql/a30/releases/latest) and unzip it.
 2. Pair the earbuds with the Mac in System Settings → Bluetooth.
-3. In Terminal, go to the folder with `a30` (e.g. `cd ~/Downloads`) and run `./a30 info`.
-
-If macOS blocks it, click **Open Anyway** in System Settings → Privacy & Security and run it again. Allow Bluetooth if asked.
-
-## Run
-
-Keep the earbuds awake: in the open case, plugged in, next to the Mac. Then:
+3. Keep the earbuds awake (in the open case, plugged in, next to the Mac). In Terminal, go to the folder with `a30` (e.g. `cd ~/Downloads`) and run:
 
 ```bash
 ./a30 your-sound.mp3 "Sound Name"
 ```
+
+If macOS blocks it, click **Open Anyway** in System Settings → Privacy & Security and run it again. Allow Bluetooth if asked.
 
 The name is optional. WAV, MP3, M4A, AIFF and FLAC work. A 60-second sound takes about two minutes. When it says `done`, put the earbuds in and double-tap the left bud for Local mode.
 
