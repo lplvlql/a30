@@ -58,6 +58,11 @@ Unproven on hardware: data writes with no gap. Gate 1 saw lost windows
 (0x84 instead of 0x83) at an unrecorded faster pace, with earlier
 pacing code that was never timed.
 
+Known-good baseline (owner upload worked): commit 5fd87f9, fixed
+pacing: ~20 ms between data writes, each 0x83 waited up to 2 s, pauses
+after 0x88 and 0x92. It is the fallback, and the release zip stays on
+it until one owner upload confirms any timing change.
+
 ## Stream
 
 A 256-byte metadata block, then SBC audio.
