@@ -7,7 +7,7 @@ Put any audio file of up to 60 seconds on Soundcore Sleep A30 / A30 Special earb
 You need a Mac and the earbuds (D1301 family; tested on a D1301ZB1 Special, buds firmware 1.07, case 1.01).
 
 1. Install [ffmpeg](https://ffmpeg.org), which a30 uses to read your sound: `brew install ffmpeg` (with [Homebrew](https://brew.sh)).
-2. Download `a30-mac.zip` from the [latest release](https://github.com/lplvlql/a30/releases/latest) and double-click it to unzip. It runs on Apple silicon and Intel Macs (Intel is built but untested).
+2. Download `a30-mac.zip` from the [latest release](https://github.com/lplvlql/a30/releases/latest) (its SHA-256 checksum is beside it) and double-click it to unzip. It runs on Apple silicon and Intel Macs (Intel is built but untested).
 3. Pair the earbuds to the Mac once in System Settings → Bluetooth.
 4. Open Terminal, go to the folder with `a30` (for example `cd ~/Downloads`), and run `./a30 info`.
 
@@ -68,6 +68,6 @@ zig build test
 
 Wire facts only (framing, command bytes, offsets) came from captures and from soundcore-utilities' MIT PROTOCOL.md; no code was copied from OpenSCQ30 (GPL-3.0).
 
-Not affiliated with or endorsed by Anker or Soundcore; the names are theirs. Use at your own risk: a30 writes only the Local mode sound, never firmware, and the Soundcore app can always restore a stock sound.
+Not affiliated with or endorsed by Anker or Soundcore; the names are theirs. Use at your own risk: a30 writes only the Local mode sound, never firmware. To restore a stock sound, use the Soundcore app's Audio Library → Transfer.
 
 MIT licensed; see [LICENSE](LICENSE).
