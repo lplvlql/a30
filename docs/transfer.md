@@ -58,10 +58,10 @@ Unproven on hardware: data writes with no gap. Gate 1 saw lost windows
 (0x84 instead of 0x83) at an unrecorded faster pace, with earlier
 pacing code that was never timed.
 
-Known-good baseline (owner upload worked): commit 5fd87f9, fixed
-pacing: ~20 ms between data writes, each 0x83 waited up to 2 s, pauses
-after 0x88 and 0x92. It is the fallback, and v0.1.0 ships it. A timing change ships only
-as a new release (v0.1.1) after one owner upload confirms it.
+Known-good baseline (owner uploads worked, short and 60 s): reply
+pacing, commit 018750b, shipped as v0.1.1. The earlier fixed pacing
+(commit 5fd87f9, v0.1.0) also worked. A timing change ships only as a
+new release after one owner upload confirms it.
 
 ## Stream
 
