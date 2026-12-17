@@ -81,7 +81,7 @@ fn runInfo(alloc: std.mem.Allocator) !u8 {
     );
     if (rc != 0) {
         const msg_len = std.mem.indexOfScalar(u8, &err_buf, 0) orelse err_buf.len;
-        std.debug.print("a30 info: {s}\n", .{err_buf[0..msg_len]});
+        std.debug.print("a30: can't reach the earbuds ({s}). Open the case, plug it in, keep it next to the Mac and try again.\n", .{err_buf[0..msg_len]});
         return 1;
     }
     const body = ctx.state_body.?;
@@ -250,17 +250,17 @@ fn pcmSamples(wav: []const u8) ?[]const u8 {
 
 fn runUpload(alloc: std.mem.Allocator, io: std.Io, wav_path: []const u8, name_opt: ?[]const u8) !u8 {
     const wav = readAsPcm(alloc, io, wav_path) orelse {
-        std.debug.print("a30 upload: couldn't read {s} as a sound. Try a WAV, MP3, M4A or AIFF file.\n", .{wav_path});
+        std.debug.print("a30: couldn't read {s} as a sound. Try a WAV, MP3, M4A or AIFF file.\n", .{wav_path});
         return 1;
     };
     const pcm = pcmSamples(wav) orelse {
-        std.debug.print("a30 upload: {s} has no sound in it.\n", .{wav_path});
+        std.debug.print("a30: {s} has no sound in it.\n", .{wav_path});
         return 1;
     };
     // The earbuds hold 60 s (7,500 frames of 8 ms); longer transfers die
     // partway (docs/transfer.md).
     if (pcm.len / 2 > 7500 * sbc_enc.samples_per_frame) {
-        std.debug.print("a30 upload: {s} is longer than 60 seconds, the most a30 sends. Trim it and try again.\n", .{wav_path});
+        std.debug.print("a30: {s} is longer than 60 seconds, the most a30 sends. Trim it and try again.\n", .{wav_path});
         return 1;
     }
     const samples = try alloc.alloc(i16, pcm.len / 2);
@@ -270,7 +270,7 @@ fn runUpload(alloc: std.mem.Allocator, io: std.Io, wav_path: []const u8, name_op
     // verified on hardware): drop the final 8 ms frame to stay even.
     if (sbc.len % 256 != 0) sbc = sbc[0 .. sbc.len - 128];
     if (sbc.len == 0) {
-        std.debug.print("a30 upload: {s} is too short.\n", .{wav_path});
+        std.debug.print("a30: {s} is too short.\n", .{wav_path});
         return 1;
     }
     const frames = sbc.len / 128;
@@ -357,8 +357,8 @@ pub fn main(init: std.process.Init) !u8 {
 
     if (std.mem.eql(u8, cmd, "help") or std.mem.eql(u8, cmd, "--help")) {
         std.debug.print(
-            \\a30 upload FILE [NAME]  put a sound (up to 60 s) on the earbuds
-            \\a30 info                show firmware, battery and mode
+            \\a30 FILE [NAME]  put a sound (up to 60 s) on the earbuds
+            \\a30 info         show firmware, battery and mode
             \\
             \\Keep the earbuds in the open case, plugged in, next to the Mac.
             \\
@@ -366,18 +366,14 @@ pub fn main(init: std.process.Init) !u8 {
         return 0;
     }
 
-    if (std.mem.eql(u8, cmd, "info")) return runInfo(alloc);
-
-    if (std.mem.eql(u8, cmd, "upload")) {
-        if (args.len < 3) {
-            std.debug.print("a30 upload: usage: a30 upload FILE [NAME]\n", .{});
-            return 1;
-        }
-        return runUpload(alloc, init.io, args[2], if (args.len > 3) args[3] else null);
+    const is_info = std.mem.eql(u8, cmd, "info");
+    if (args.len > (if (is_info) @as(usize, 2) else 3)) {
+        std.debug.print("a30: too many words. Put a name with spaces in quotes: a30 FILE \"My Sound\"\n", .{});
+        return 2;
     }
+    if (is_info) return runInfo(alloc);
 
-    std.debug.print("a30: unknown command '{s}' (try a30 help)\n", .{cmd});
-    return 2;
+    return runUpload(alloc, init.io, cmd, if (args.len > 2) args[2] else null);
 }
 
 test {

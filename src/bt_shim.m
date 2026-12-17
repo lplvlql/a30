@@ -47,18 +47,12 @@ typedef void (*a30_sess_cb)(int kind, const unsigned char *data, int len, void *
 }
 
 - (void)centralManagerDidUpdateState:(CBCentralManager *)mgr {
-    fprintf(stderr, "[bt] manager state=%ld\n", (long)mgr.state);
-    fflush(stderr);
     if (mgr.state != CBManagerStatePoweredOn) {
         self.err = [NSString stringWithFormat:@"bluetooth not powered on (state %ld)", (long)mgr.state];
         self.done = 1;
         return;
     }
     NSArray *connected = [mgr retrieveConnectedPeripheralsWithServices:self.svcUUIDs];
-    fprintf(stderr, "[bt] connected peripherals with service: %lu\n", (unsigned long)connected.count);
-    for (CBPeripheral *p in connected) {
-        fprintf(stderr, "[bt]   connected: %s\n", p.name.UTF8String ?: "(unnamed)");
-    }
     CBPeripheral *pick = nil;
     for (CBPeripheral *p in connected) {
         if (p.name && [p.name containsString:@"A30"]) { pick = p; break; }
@@ -69,7 +63,6 @@ typedef void (*a30_sess_cb)(int kind, const unsigned char *data, int len, void *
         pick.delegate = self;
         [mgr connectPeripheral:pick options:nil];
     } else {
-        fprintf(stderr, "[bt] scanning (no service filter, match by name)...\n");
         [mgr scanForPeripheralsWithServices:nil options:nil];
     }
 }
@@ -91,10 +84,6 @@ typedef void (*a30_sess_cb)(int kind, const unsigned char *data, int len, void *
         }
     }
     if (nameHit || svcHit) {
-        fprintf(stderr, "[bt] saw %s (nameHit=%d svcHit=%d rssi=%d)\n",
-                periph.name.UTF8String ?: "(unnamed)", nameHit, svcHit, rssi.intValue);
-    }
-    if (nameHit || svcHit) {
         [mgr stopScan];
         self.periph = periph;
         periph.delegate = self;
@@ -110,7 +99,6 @@ typedef void (*a30_sess_cb)(int kind, const unsigned char *data, int len, void *
 
 - (void)centralManager:(CBCentralManager *)mgr didDisconnectPeripheral:(CBPeripheral *)p
                      error:(NSError *)error {
-    fprintf(stderr, "[bt] disconnected err=%s\n", error ? error.localizedDescription.UTF8String : "(none)");
     if (!self.done) {
         self.err = @"peripheral disconnected before data";
         self.done = 1;
@@ -118,8 +106,6 @@ typedef void (*a30_sess_cb)(int kind, const unsigned char *data, int len, void *
 }
 
 - (void)centralManager:(CBCentralManager *)mgr didConnectPeripheral:(CBPeripheral *)periph {
-    fprintf(stderr, "[bt] connected to %s, discovering services\n", periph.name.UTF8String ?: "?");
-    fflush(stderr);
     [periph discoverServices:nil];
 }
 
@@ -127,7 +113,6 @@ typedef void (*a30_sess_cb)(int kind, const unsigned char *data, int len, void *
     if (error) { self.err = @"service discovery failed"; self.done = 1; return; }
     self.servicesLeft = (int)periph.services.count;
     for (CBService *s in periph.services) {
-        fprintf(stderr, "[bt] service %s\n", s.UUID.UUIDString.UTF8String);
         [periph discoverCharacteristics:nil forService:s];
     }
 }
@@ -137,8 +122,6 @@ typedef void (*a30_sess_cb)(int kind, const unsigned char *data, int len, void *
                                    error:(NSError *)error {
     for (CBCharacteristic *c in service.characteristics) {
         NSString *u = [c.UUID.UUIDString uppercaseString];
-        fprintf(stderr, "[bt]   char %s props=%u svc=%s\n", u.UTF8String,
-                (unsigned)c.properties, service.UUID.UUIDString.UTF8String);
         BOOL writable = (c.properties & CBCharacteristicPropertyWrite) ||
                         (c.properties & CBCharacteristicPropertyWriteWithoutResponse);
         BOOL notifiable = (c.properties & CBCharacteristicPropertyNotify) ||
@@ -157,10 +140,6 @@ typedef void (*a30_sess_cb)(int kind, const unsigned char *data, int len, void *
     if (!self.audioChar) self.audioChar = self.fallbackAudio;
     if (!self.done && !self.subscribed) {
         self.subscribed = 1;
-        fprintf(stderr, "[bt] chosen write=%s notify=%s audio=%s\n",
-                self.writeChar.UUID.UUIDString.UTF8String ?: "(none)",
-                self.notifyChar.UUID.UUIDString.UTF8String ?: "(none)",
-                self.audioChar.UUID.UUIDString.UTF8String ?: "(none)");
         if (self.sessionMode) {
             if (!self.writeChar || !self.notifyChar || !self.audioChar) {
                 self.err = @"missing characteristics";
@@ -185,8 +164,6 @@ typedef void (*a30_sess_cb)(int kind, const unsigned char *data, int len, void *
         if (error) { self.err = @"notify subscribe failed"; self.done = 1; return; }
         if (characteristic == self.notifyChar && characteristic.isNotifying) self.ctrlReady = 1;
         if (characteristic == self.audioChar && characteristic.isNotifying) self.audioReady = 1;
-        fprintf(stderr, "[bt] notify state ctrl=%d audio=%d char=%s\n", self.ctrlReady, self.audioReady,
-                characteristic.UUID.UUIDString.UTF8String);
         return;
     }
     if (characteristic != self.notifyChar) return;
@@ -198,17 +175,7 @@ typedef void (*a30_sess_cb)(int kind, const unsigned char *data, int len, void *
     NSData *data = [NSData dataWithBytes:self.frame length:self.frameLen];
     CBCharacteristicWriteType type = (self.writeChar.properties & CBCharacteristicPropertyWriteWithoutResponse)
         ? CBCharacteristicWriteWithoutResponse : CBCharacteristicWriteWithResponse;
-    fprintf(stderr, "[bt] writing %d bytes type=%ld\n", self.frameLen, (long)type);
     [periph writeValue:data forCharacteristic:self.writeChar type:type];
-}
-
-- (void)peripheral:(CBPeripheral *)periph
-    didWriteValueForCharacteristic:(CBCharacteristic *)characteristic
-                             error:(NSError *)error {
-    fprintf(stderr, "[bt] write result char=%s err=%s\n",
-            characteristic.UUID.UUIDString.UTF8String,
-            error ? error.localizedDescription.UTF8String : "(ok)");
-    fflush(stderr);
 }
 
 - (void)peripheral:(CBPeripheral *)periph
@@ -255,13 +222,9 @@ int a30_bt_run(const unsigned char *frame, int frameLen,
     del.ctx = ctx;
     del.frame = frame;
     del.frameLen = frameLen;
-    fprintf(stderr, "[bt] run start, creating manager\n");
-    fflush(stderr);
     CBCentralManager *mgr = [[CBCentralManager alloc] initWithDelegate:del
                                                                  queue:nil
                                                                options:@{CBCentralManagerOptionShowPowerAlertKey: @YES}];
-    fprintf(stderr, "[bt] manager created, state=%ld\n", (long)mgr.state);
-    fflush(stderr);
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeoutSec];
     pumpUntil(^{ return del.done == 1; }, deadline);
     int ok;
@@ -282,8 +245,6 @@ int a30_bt_open_session(void (*onData)(int, const unsigned char *, int, void *),
     gDel.sessionMode = 1;
     gDel.sessCb = onData;
     gDel.ctx = ctx;
-    fprintf(stderr, "[bt] session open, creating manager\n");
-    fflush(stderr);
     gMgr = [[CBCentralManager alloc] initWithDelegate:gDel
                                                 queue:nil
                                               options:@{CBCentralManagerOptionShowPowerAlertKey: @YES}];
@@ -291,9 +252,6 @@ int a30_bt_open_session(void (*onData)(int, const unsigned char *, int, void *),
     pumpUntil(^{ return gDel.done == 1 || (gDel.ctrlReady && gDel.audioReady); }, deadline);
     if (gDel.done) return finishErr(errBuf, errLen, gDel.err ?: @"session failed");
     if (!(gDel.ctrlReady && gDel.audioReady)) return finishErr(errBuf, errLen, @"timeout opening session");
-    fprintf(stderr, "[bt] mtu maxWrite WN=%ld WR=%ld\n",
-            (long)[gDel.periph maximumWriteValueLengthForType:CBCharacteristicWriteWithoutResponse],
-            (long)[gDel.periph maximumWriteValueLengthForType:CBCharacteristicWriteWithResponse]);
     // Settle any pending write callbacks before returning.
     pumpUntil(^{ return 0; }, [NSDate dateWithTimeIntervalSinceNow:0.3]);
     return 0;

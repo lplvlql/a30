@@ -1,6 +1,6 @@
 # Audio transfer protocol
 
-How `a30 upload` stores a sound, distilled from iPhone PacketLogger
+How `a30 FILE` stores a sound, distilled from iPhone PacketLogger
 captures of the Soundcore app (earbuds D1301ZB1, buds 1.07 / case
 1.01) and verified on hardware from the Mac. Raw captures stay in
 gitignored `captures/`. Wire facts (framing, command bytes, offsets)
@@ -80,7 +80,7 @@ it in Local mode is the final check.
 - One sound at a time; each upload replaces the last.
 - The cap is 60 s (7,500 frames, stream 960,256 bytes), a
   deliberate limit. 60 s uploads and plays; 120 s died mid-transfer at
-  about 1.05 MB. `upload` refuses anything longer than 60 s.
+  about 1.05 MB. `a30` refuses anything longer than 60 s.
 - Earbuds sleep after 2–3 idle minutes and drop the link, so they
   must be awake: open case, plugged in, next to the Mac.
 

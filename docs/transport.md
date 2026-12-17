@@ -49,7 +49,7 @@ source=Bluetooth
 
 The same bridged peripheral also carries the audio transfer
 characteristics, resolved by discovery in `src/bt_shim.m`;
-`a30 upload` runs over them (docs/transfer.md).
+`a30 FILE` runs over them (docs/transfer.md).
 The earbuds must be awake for a transfer: open case next to the
 Mac works reliably; idle earbuds sleep after a few minutes and
 drop the link, so keep the case plugged in for long files and

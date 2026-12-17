@@ -15,12 +15,12 @@ If macOS blocks it, click **Open Anyway** in System Settings → Privacy & Secur
 Keep the earbuds awake: in the open case, plugged in, next to the Mac. Then:
 
 ```bash
-./a30 upload your-sound.mp3 "Sound Name"
+./a30 your-sound.mp3 "Sound Name"
 ```
 
 The name is optional. WAV, MP3, M4A, AIFF and FLAC work. A 60-second sound takes about two minutes. When it says `done`, put the earbuds in and double-tap the left bud for Local mode.
 
-Each upload replaces the last one, and the sound loops. To get a stock sound back, use the Soundcore app (Audio Library → Transfer).
+Each new sound replaces the last one, and the sound loops. To get a stock sound back, use the Soundcore app (Audio Library → Transfer).
 
 If it fails or the case is stuck on "transferring", close and open the lid and try again.
 
