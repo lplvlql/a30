@@ -9,6 +9,13 @@ pub fn build(b: *std.Build) void {
     });
     // CoreBluetooth shim (src/bt_shim.m): the one platform-language file.
     mod.addCSourceFile(.{ .file = b.path("src/bt_shim.m"), .flags = &.{"-ObjC"} });
+    // Release builds cross-compile both Mac archs against the SDK:
+    // `-Dsdk="$(xcrun --show-sdk-path)"` (AGENTS.md, Commands).
+    if (b.option([]const u8, "sdk", "macOS SDK path, for cross-arch builds")) |sdk| {
+        mod.addFrameworkPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "System/Library/Frameworks" }) });
+        mod.addSystemIncludePath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/include" }) });
+        mod.addLibraryPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/lib" }) });
+    }
     mod.linkFramework("Foundation", .{});
     mod.linkFramework("CoreBluetooth", .{});
 

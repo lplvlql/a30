@@ -1,11 +1,8 @@
 # Plan
 
-Next: make a30 easy for regular people to download and run.
+Waits on the owner: try the ready-made download on your Mac, then publish it.
 
 ## Owner
 
+- Try the draft release v0.1.0: download `a30-mac.zip`, follow README "Get it", run `./a30 info` and one short upload, listen in Local mode. If it works, publish the draft (`gh release edit v0.1.0 --draft=false`).
 - Flip the repo public on GitHub.
-
-## Work
-
-1. Easy install for regular users: settle with the partner how far to go, keep it small. Candidates: a ready-made Mac binary on a GitHub release (unsigned; describe the first-run macOS warning; Developer ID is an owner item in piipii), convert audio with macOS's own tools instead of ffmpeg if they can, and a README top section for regular users (download, pair, one command) with building from source moved lower.

@@ -208,8 +208,8 @@ fn sendRecords(alloc: std.mem.Allocator, recs: []const Rec) !u8 {
 fn runUpload(alloc: std.mem.Allocator, io: std.Io, wav_path: []const u8, name_opt: ?[]const u8) !u8 {
     const enc = std.process.run(alloc, io, .{
         .argv = &.{ "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", wav_path, "-ar", "16000", "-ac", "1", "-f", "sbc", "-" },
-    }) catch |e| {
-        std.debug.print("a30 upload: cannot run ffmpeg ({}) — is ffmpeg installed?\n", .{e});
+    }) catch {
+        std.debug.print("a30 upload: a30 needs ffmpeg to read the sound. Install it with: brew install ffmpeg\n", .{});
         return 1;
     };
     switch (enc.term) {
