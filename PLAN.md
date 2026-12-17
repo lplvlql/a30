@@ -1,9 +1,11 @@
 # Plan
 
-Waits on the owner: pick a license and approve a history rewrite before going public.
+Next: make a30 easy for regular people to download and run.
 
 ## Owner
 
-- Pick a license: MIT (proposed: short, matches soundcore-utilities, whose protocol notes we used) or Apache-2.0. The agent then adds `LICENSE`.
-- Approve rewriting git history before going public (the tree is already clean): mask the earbud serial `1301XXXXXXXXXXXX` and the device string `…XXXXXXXXXXXXXXX` (commits 09a13a1, eb05328), and change the author email on all 17 commits to the GitHub noreply address. Proposed: `git filter-repo --replace-text` plus `--mailmap`, then force-push `main`. Or squash to a single fresh commit.
-- Flip the repo public on GitHub once both are done.
+- Flip the repo public on GitHub.
+
+## Work
+
+1. Easy install for regular users: settle with the partner how far to go, keep it small. Candidates: a ready-made Mac binary on a GitHub release (unsigned; describe the first-run macOS warning; Developer ID is an owner item in piipii), convert audio with macOS's own tools instead of ffmpeg if they can, and a README top section for regular users (download, pair, one command) with building from source moved lower.
