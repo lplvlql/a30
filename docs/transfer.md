@@ -3,7 +3,9 @@
 How `a30 upload` stores a sound, distilled from iPhone PacketLogger
 captures of the Soundcore app (earbuds D1301ZB1, buds 1.07 / case
 1.01) and verified on hardware from the Mac. Raw captures stay in
-gitignored `captures/`.
+gitignored `captures/`. Wire facts (framing, command bytes, offsets)
+also came from soundcore-utilities' MIT PROTOCOL.md; no code was
+copied from OpenSCQ30 (GPL-3.0).
 
 Sections: Channels · Record framing · Session · Stream · Checksums ·
 Commit · Limits · Unknowns

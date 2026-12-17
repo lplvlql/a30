@@ -357,15 +357,10 @@ pub fn main(init: std.process.Init) !u8 {
 
     if (std.mem.eql(u8, cmd, "help") or std.mem.eql(u8, cmd, "--help")) {
         std.debug.print(
-            \\a30 — put a sound on the Soundcore Sleep A30 / A30 Special
-            \\earbuds for Local mode, no phone or Soundcore app needed.
+            \\a30 upload FILE [NAME]  put a sound (up to 60 s) on the earbuds
+            \\a30 info                show firmware, battery and mode
             \\
-            \\  a30 upload FILE [NAME]  store FILE on the earbuds (NAME defaults
-            \\                          to the file name; up to 60 seconds)
-            \\  a30 info                read earbud state (firmware, battery, source)
-            \\
-            \\Needs a Mac with the earbuds paired. For an upload, keep the earbuds
-            \\awake: open case, plugged in, next to the Mac. See README.md.
+            \\Keep the earbuds in the open case, plugged in, next to the Mac.
             \\
         , .{});
         return 0;
