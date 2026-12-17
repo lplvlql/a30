@@ -46,7 +46,10 @@ A 256-byte metadata block, then SBC audio.
 
 - Audio: SBC, 16 kHz mono, 16 blocks, 8 subbands, loudness, bitpool
   60; 128-byte frames of 8 ms (header `9C 31 3C ..`). No encryption observed: metadata and
-  audio are plaintext.
+  audio are plaintext. `src/sbc.zig` encodes this profile from the
+  A2DP spec, after macOS `afconvert` decodes the input to 16 kHz mono;
+  checked against ffmpeg's encoder (same headers, delay and level, SNR
+  within 1 dB on tones, brown noise and a full-scale square).
   The frame count must be even, or commit fails (0x84 `07`); the
   uploader drops the last frame when it is odd.
 - Metadata: `1166` at 0; bytes 5–6 `10 01`; byte 8 a session counter

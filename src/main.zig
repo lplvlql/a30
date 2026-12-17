@@ -1,5 +1,6 @@
 const std = @import("std");
 const packet = @import("packet.zig");
+const sbc_enc = @import("sbc.zig");
 
 extern fn a30_bt_open_session(
     on_data: *const fn (c_int, [*]const u8, c_int, ?*anyopaque) callconv(.c) void,
@@ -205,40 +206,74 @@ fn sendRecords(alloc: std.mem.Allocator, recs: []const Rec) !u8 {
     return 1;
 }
 
+/// Converts any sound macOS reads to 16 kHz mono 16-bit WAV with the
+/// built-in afconvert, through a temporary folder.
+fn readAsPcm(alloc: std.mem.Allocator, io: std.Io, path: []const u8) ?[]u8 {
+    const tmp = std.process.run(alloc, io, .{ .argv = &.{ "/usr/bin/mktemp", "-d" } }) catch return null;
+    if (tmp.term != .exited or tmp.term.exited != 0) return null;
+    const dir = std.mem.trimEnd(u8, tmp.stdout, "\n");
+    if (dir.len == 0) return null;
+    defer std.Io.Dir.cwd().deleteTree(io, dir) catch {};
+    const out = std.fmt.allocPrint(alloc, "{s}/a30.wav", .{dir}) catch return null;
+    const conv = std.process.run(alloc, io, .{
+        .argv = &.{ "/usr/bin/afconvert", "-f", "WAVE", "-d", "LEI16@16000", "-c", "1", path, out },
+    }) catch return null;
+    if (conv.term != .exited or conv.term.exited != 0) return null;
+    return std.Io.Dir.cwd().readFileAlloc(io, out, alloc, .limited(64 << 20)) catch null;
+}
+
+/// The data chunk of a 16 kHz mono 16-bit PCM WAV, or null.
+fn pcmSamples(wav: []const u8) ?[]const u8 {
+    if (wav.len < 12 or !std.mem.eql(u8, wav[0..4], "RIFF") or !std.mem.eql(u8, wav[8..12], "WAVE")) return null;
+    var fmt_ok = false;
+    var i: usize = 12;
+    while (i + 8 <= wav.len) {
+        const id = wav[i..][0..4];
+        const len = std.mem.readInt(u32, wav[i + 4 ..][0..4], .little);
+        const body = wav[i + 8 ..];
+        if (len > body.len) return null;
+        if (std.mem.eql(u8, id, "fmt ")) {
+            if (len < 16) return null;
+            fmt_ok = std.mem.readInt(u16, body[0..2], .little) == 1 and
+                std.mem.readInt(u16, body[2..4], .little) == 1 and
+                std.mem.readInt(u32, body[4..8], .little) == 16000 and
+                std.mem.readInt(u16, body[12..14], .little) == 2 and
+                std.mem.readInt(u16, body[14..16], .little) == 16;
+        } else if (std.mem.eql(u8, id, "data")) {
+            if (!fmt_ok or len < 2 or len % 2 != 0) return null;
+            return body[0..len];
+        }
+        i += 8 + len + (len & 1);
+    }
+    return null;
+}
+
 fn runUpload(alloc: std.mem.Allocator, io: std.Io, wav_path: []const u8, name_opt: ?[]const u8) !u8 {
-    const enc = std.process.run(alloc, io, .{
-        .argv = &.{ "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", wav_path, "-ar", "16000", "-ac", "1", "-f", "sbc", "-" },
-    }) catch |e| {
-        if (e == error.FileNotFound) {
-            std.debug.print("a30 upload: a30 needs ffmpeg to read the sound. Install it with: brew install ffmpeg\n", .{});
-        } else std.debug.print("a30 upload: couldn't start ffmpeg ({})\n", .{e});
+    const wav = readAsPcm(alloc, io, wav_path) orelse {
+        std.debug.print("a30 upload: couldn't read {s} as a sound. Try a WAV, MP3, M4A or AIFF file.\n", .{wav_path});
         return 1;
     };
-    switch (enc.term) {
-        .exited => |code| if (code != 0) {
-            std.debug.print("a30 upload: ffmpeg failed on {s}:\n{s}\n", .{ wav_path, enc.stderr });
-            return 1;
-        },
-        else => {
-            std.debug.print("a30 upload: ffmpeg did not exit normally\n", .{});
-            return 1;
-        },
-    }
-    var sbc = enc.stdout;
-    if (sbc.len == 0 or sbc.len % 128 != 0) {
-        std.debug.print("a30 upload: ffmpeg produced {d} bytes, not whole 128-byte SBC frames\n", .{sbc.len});
+    const pcm = pcmSamples(wav) orelse {
+        std.debug.print("a30 upload: {s} has no sound in it.\n", .{wav_path});
         return 1;
-    }
-    // The earbuds reject odd frame counts at commit (0x84 status 07,
-    // verified on hardware): drop the final 8 ms frame to stay even.
-    if (sbc.len % 256 != 0) sbc = sbc[0 .. sbc.len - 128];
-    const frames = sbc.len / 128;
+    };
     // The earbuds hold 60 s (7,500 frames of 8 ms); longer transfers die
     // partway (docs/transfer.md).
-    if (frames > 7500) {
+    if (pcm.len / 2 > 7500 * sbc_enc.samples_per_frame) {
         std.debug.print("a30 upload: {s} is longer than 60 seconds, the most a30 sends. Trim it and try again.\n", .{wav_path});
         return 1;
     }
+    const samples = try alloc.alloc(i16, pcm.len / 2);
+    for (samples, 0..) |*s, i| s.* = std.mem.readInt(i16, pcm[i * 2 ..][0..2], .little);
+    var sbc = try sbc_enc.encode(alloc, samples);
+    // The earbuds reject odd frame counts at commit (0x84 status 07,
+    // verified on hardware): drop the final 8 ms frame to stay even.
+    if (sbc.len % 256 != 0) sbc = sbc[0 .. sbc.len - 128];
+    if (sbc.len == 0) {
+        std.debug.print("a30 upload: {s} is too short.\n", .{wav_path});
+        return 1;
+    }
+    const frames = sbc.len / 128;
 
     const name = name_opt orelse blk: {
         var base = wav_path;
@@ -322,7 +357,7 @@ pub fn main(init: std.process.Init) !u8 {
 
     if (std.mem.eql(u8, cmd, "help") or std.mem.eql(u8, cmd, "--help")) {
         std.debug.print(
-            \\a30 — put any audio file on the Soundcore Sleep A30 / A30 Special
+            \\a30 — put a sound on the Soundcore Sleep A30 / A30 Special
             \\earbuds for Local mode, no phone or Soundcore app needed.
             \\
             \\  a30 upload FILE [NAME]  store FILE on the earbuds (NAME defaults
@@ -352,6 +387,7 @@ pub fn main(init: std.process.Init) !u8 {
 
 test {
     _ = packet;
+    _ = sbc_enc;
 }
 
 test "crc32 check value" {
@@ -361,4 +397,11 @@ test "crc32 check value" {
 test "crc16 check value" {
     // CRC-16/XMODEM check value.
     try std.testing.expectEqual(@as(u16, 0x31C3), crc16("123456789"));
+}
+
+test "pcmSamples finds data past extra chunks and checks the format" {
+    const fmt = "fmt " ++ "\x10\x00\x00\x00" ++ "\x01\x00\x01\x00" ++ "\x80\x3e\x00\x00" ++ "\x00\x7d\x00\x00" ++ "\x02\x00\x10\x00";
+    const wav = "RIFF\x00\x00\x00\x00WAVE" ++ fmt ++ "FLLR\x03\x00\x00\x00abc\x00" ++ "data\x04\x00\x00\x00\x01\x02\x03\x04";
+    try std.testing.expectEqualSlices(u8, "\x01\x02\x03\x04", pcmSamples(wav).?);
+    try std.testing.expectEqual(null, pcmSamples("RIFF\x00\x00\x00\x00WAVE" ++ "data\x02\x00\x00\x00\x01\x02"));
 }

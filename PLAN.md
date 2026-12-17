@@ -1,8 +1,8 @@
 # Plan
 
-Waits on the owner: try the ready-made download on your Mac, then publish it.
+Waits on the owner: try the ready-made download on your Mac and listen, then publish it.
 
 ## Owner
 
-- Try the draft release v0.1.0: download `a30-mac.zip`, follow README "Get it", run `./a30 info` and one short upload, listen in Local mode. If it works, publish the draft (`gh release edit v0.1.0 --draft=false`).
+- Try the draft release v0.1.0 (now with nothing to install): download `a30-mac.zip`, follow README "Get it", run `./a30 info`, then upload a short tone and a 60-second noise loop and listen on the buds in Local mode. This is the first hardware test of a30's own SBC encoder. If both sound right, publish the draft (`gh release edit v0.1.0 --draft=false`).
 - Flip the repo public on GitHub.

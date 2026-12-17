@@ -7,6 +7,7 @@
 - `docs/transfer.md`: captured audio transfer framing, SBC payload, checksums. Read before touching upload.
 - `docs/transport.md`: verified Mac transport facts (bridged peripheral, service/characteristic ids).
 - `src/packet.zig`: Soundcore framing and checksum, with hand-computed test vectors.
+- `src/sbc.zig`: our SBC encoder for the earbuds' one profile (no ffmpeg; input decoded by macOS `afconvert`).
 - `src/bt_shim.m`: the one platform-language file (CoreBluetooth); all protocol logic stays in Zig.
 - `src/main.zig`: CLI — `info`, `upload FILE [NAME]` (works on hardware).
 
