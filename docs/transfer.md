@@ -38,9 +38,25 @@ length, payload.
 | 0x88 | empty | 0x84 `01` |
 | 0x92 | `BEST` | 0x93 `01` = stored |
 
-Pacing: ~20 ms between data writes, wait for each 0x83 (up to 2 s),
-pauses after 0x88 and 0x92. Faster pacing loses windows (0x84 nacks
-instead of 0x83).
+Pacing has no fixed delays; every wait ends on an event:
+
+- Each request with a reply above waits for that reply, up to 5 s (an
+  upper bound, not a delay). No reply in 5 s stops the upload.
+- 0x98, 0x91, 0x87, 0x84 and 0x93 carry a status byte: `01` is
+  success, anything else a refusal, which stops the upload at once and
+  stays latched (a refusal can arrive between checkpoints). 0x9A, 0x8D
+  and 0x83 are taken as they come. Malformed records are ignored.
+- Every write, control or audio, goes as soon as CoreBluetooth can
+  take the next write without response (up to 5 s; a refusal ends the
+  wait too). 0x80 and the 0x85 data writes get no reply, so nothing
+  else paces them; the 0x83 wait after each window is the earbuds' own
+  throttle.
+- The control preamble waits for each reply naming its command
+  (`09 FF 00 00 01` + command), up to 1 s, and then moves on.
+
+Unproven on hardware: data writes with no gap. Gate 1 saw lost windows
+(0x84 instead of 0x83) at an unrecorded faster pace, with earlier
+pacing code that was never timed.
 
 ## Stream
 
@@ -78,9 +94,10 @@ it in Local mode is the final check.
 ## Limits
 
 - One sound at a time; each upload replaces the last.
-- The cap is 60 s (7,500 frames, stream 960,256 bytes), a
-  deliberate limit. 60 s uploads and plays; 120 s died mid-transfer at
-  about 1.05 MB. `a30` refuses anything longer than 60 s.
+- The cap is 60 s (7,500 frames, stream 960,256 bytes): a safety pick
+  by the owner, not a measured limit. 60 s uploads and plays; 120 s
+  died mid-transfer at about 1.05 MB; nothing in between was tried.
+  `a30` refuses anything longer than 60 s.
 - Earbuds sleep after 2–3 idle minutes and drop the link, so they
   must be awake: open case, plugged in, next to the Mac.
 

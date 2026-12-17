@@ -160,15 +160,30 @@ typedef void (*a30_sess_cb)(int kind, const unsigned char *data, int len, void *
     if (self.sessCb) self.sessCb(kind, (const unsigned char *)d.bytes, (int)d.length, self.ctx);
 }
 
+// Wakes the run loop when CoreBluetooth can take the next write.
+- (void)peripheralIsReadyToSendWriteWithoutResponse:(CBPeripheral *)periph {
+}
+
 @end
 
 static A30Delegate *gDel = nil;
 static CBCentralManager *gMgr = nil;
 
-static void pumpUntil(int (^cond)(void), NSDate *deadline) {
-    while (!cond() && [[NSDate date] compare:deadline] == NSOrderedAscending) {
+// Runs the main run loop until cond holds or the deadline passes; each
+// runMode returns as soon as an event is handled, so waits end on the
+// event, not on a time slice.
+// The deadline is kept on the monotonic clock, so clock changes don't
+// move it.
+static double nowSec(void) {
+    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1e9;
+}
+
+static void pumpUntil(int (^cond)(void), double seconds) {
+    double deadline = nowSec() + seconds;
+    double left;
+    while (!cond() && (left = deadline - nowSec()) > 0) {
         [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode
-                                 beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+                                 beforeDate:[NSDate dateWithTimeIntervalSinceNow:left]];
     }
 }
 
@@ -185,12 +200,9 @@ int a30_bt_open_session(void (*onData)(int, const unsigned char *, int, void *),
     gMgr = [[CBCentralManager alloc] initWithDelegate:gDel
                                                 queue:nil
                                               options:@{CBCentralManagerOptionShowPowerAlertKey: @YES}];
-    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeoutSec];
-    pumpUntil(^{ return gDel.done == 1 || (gDel.ctrlReady && gDel.audioReady); }, deadline);
+    pumpUntil(^{ return gDel.done == 1 || (gDel.ctrlReady && gDel.audioReady); }, timeoutSec);
     if (gDel.done) return finishErr(errBuf, errLen, gDel.err ?: @"session failed");
     if (!(gDel.ctrlReady && gDel.audioReady)) return finishErr(errBuf, errLen, @"timeout opening session");
-    // Settle any pending write callbacks before returning.
-    pumpUntil(^{ return 0; }, [NSDate dateWithTimeIntervalSinceNow:0.3]);
     return 0;
 }
 
@@ -211,14 +223,18 @@ int a30_bt_write_control(const unsigned char *data, int len) {
     return writeToChar(gDel.writeChar, data, len);
 }
 
-void a30_bt_pump(int millis) {
-    if (!gDel || gDel.done) return;
-    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:millis / 1000.0];
-    pumpUntil(^{ return gDel.done == 1; }, deadline);
+// Waits until cond(arg) holds (1), the deadline passes (0) or the link
+// drops (-1).
+int a30_bt_wait(int (*cond)(void *), void *arg, int millis) {
+    if (!gDel || gDel.done) return -1;
+    pumpUntil(^{ return gDel.done == 1 || cond(arg); }, millis / 1000.0);
+    if (gDel.done) return -1;
+    return cond(arg) ? 1 : 0;
 }
 
-int a30_bt_session_failed(void) {
-    return gDel && gDel.done && gDel.err != nil;
+// Whether CoreBluetooth can take the next write without response.
+int a30_bt_can_write(void) {
+    return gDel && gDel.periph.canSendWriteWithoutResponse;
 }
 
 void a30_bt_close_session(void) {

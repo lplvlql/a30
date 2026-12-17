@@ -11,25 +11,86 @@ extern fn a30_bt_open_session(
 ) callconv(.c) c_int;
 extern fn a30_bt_write_audio(data: [*]const u8, len: c_int) callconv(.c) c_int;
 extern fn a30_bt_write_control(data: [*]const u8, len: c_int) callconv(.c) c_int;
-extern fn a30_bt_pump(millis: c_int) callconv(.c) void;
-extern fn a30_bt_session_failed() callconv(.c) c_int;
+extern fn a30_bt_wait(cond: *const fn (?*anyopaque) callconv(.c) c_int, arg: ?*anyopaque, millis: c_int) callconv(.c) c_int;
+extern fn a30_bt_can_write() callconv(.c) c_int;
 extern fn a30_bt_close_session() callconv(.c) void;
 
+/// Longest wait for any one reply or for CoreBluetooth to take a write.
+/// An upper bound, not a delay: every wait ends on the event itself.
+const reply_timeout_ms = 5000;
+/// The control preamble is best-effort: an unanswered command moves on
+/// after this.
+const preamble_timeout_ms = 1000;
+
+/// Replies seen so far: a count per audio opcode with the last status
+/// byte, the command of the last control reply, and whether the
+/// earbuds refused the sound (latched for the whole upload).
 const SendCtx = struct {
-    ack_counts: [256]u32 = @splat(0),
+    count: [256]u32 = @splat(0),
+    status: [256]u8 = @splat(0),
     ctrl_count: u32 = 0,
-    committed: bool = false,
+    ctrl_cmd: [2]u8 = .{ 0, 0 },
+    refused: bool = false,
 };
 
-fn onSessionData(kind: c_int, data: [*]const u8, len: c_int, raw_ctx: ?*anyopaque) callconv(.c) void {
+/// Replies whose status byte is known: 01 is success, anything else a
+/// refusal (docs/transfer.md). Others (0x9A, 0x8D, 0x83) are opaque.
+fn hasStatus(op: u8) bool {
+    return switch (op) {
+        0x98, 0x91, 0x87, 0x84, 0x93 => true,
+        else => false,
+    };
+}
+
+fn onSessionData(kind: c_int, data_ptr: [*]const u8, len: c_int, raw_ctx: ?*anyopaque) callconv(.c) void {
     const ctx: *SendCtx = @ptrCast(@alignCast(raw_ctx.?));
-    if (kind == 1 and len > 0) {
-        ctx.ack_counts[data[0]] += 1;
-        // Commit ack: 0x93 with status byte 01 means the earbuds stored the sound.
-        if (data[0] == 0x93 and len >= 2 and data[1] == 1) ctx.committed = true;
-    } else {
+    const data = data_ptr[0..@intCast(len)];
+    if (kind == 1) {
+        // Record framing: op, u32 LE payload length, payload; the status is the first payload byte.
+        if (data.len < 5 or std.mem.readInt(u32, data[1..5], .little) != data.len - 5) return;
+        const op = data[0];
+        if (hasStatus(op)) {
+            if (data.len < 6) return;
+            if (data[5] != 1) ctx.refused = true;
+        }
+        ctx.status[op] = if (data.len >= 6) data[5] else 0;
+        ctx.count[op] += 1;
+    } else if (data.len >= 7 and std.mem.eql(u8, data[0..5], &.{ 0x09, 0xFF, 0x00, 0x00, 0x01 })) {
+        // Control reply: 09 FF 00 00 01, then the command it answers.
         ctx.ctrl_count += 1;
+        ctx.ctrl_cmd = .{ data[5], data[6] };
     }
+}
+
+/// The audio reply each request gets (docs/transfer.md, Session);
+/// null for the stream header and data writes, which get none.
+fn replyTo(op: u8) ?u8 {
+    return switch (op) {
+        0x99, 0x97, 0x90, 0x8C, 0x86, 0x82, 0x92 => op + 1,
+        0x88 => 0x84,
+        else => null,
+    };
+}
+
+const Want = struct { ctx: *SendCtx, op: u8, before: u32 };
+
+/// True once the wanted reply arrives or the earbuds refuse.
+fn replied(raw: ?*anyopaque) callconv(.c) c_int {
+    const w: *Want = @ptrCast(@alignCast(raw.?));
+    return @intFromBool(w.ctx.count[w.op] > w.before or w.ctx.refused);
+}
+
+const CtrlWant = struct { ctx: *SendCtx, before: u32, cmd: [2]u8 };
+
+/// True once CoreBluetooth can take the next write or the earbuds refuse.
+fn writable(raw: ?*anyopaque) callconv(.c) c_int {
+    const ctx: *SendCtx = @ptrCast(@alignCast(raw.?));
+    return @intFromBool(a30_bt_can_write() != 0 or ctx.refused);
+}
+
+fn ctrlReplied(raw: ?*anyopaque) callconv(.c) c_int {
+    const w: *CtrlWant = @ptrCast(@alignCast(raw.?));
+    return @intFromBool(w.ctx.ctrl_count > w.before and std.mem.eql(u8, &w.ctx.ctrl_cmd, &w.cmd));
 }
 
 fn errText(buf: []u8) []const u8 {
@@ -56,6 +117,8 @@ fn crc16(data: []const u8) u16 {
 
 const Rec = struct { op: u8, payload: []const u8 };
 
+const wake_hint = "Wake them (close and open the case lid, case plugged in) and try again.";
+
 fn sendRecords(alloc: std.mem.Allocator, recs: []const Rec) !u8 {
     var ctx: SendCtx = .{};
     var err_buf: [256]u8 = undefined;
@@ -66,9 +129,9 @@ fn sendRecords(alloc: std.mem.Allocator, recs: []const Rec) !u8 {
     }
     defer a30_bt_close_session();
 
-    // Control preamble mirrored from the capture's pre-transfer
-    // exchanges on conn 0x0018 (t=77.9-78.6): the audio begin (0x97)
-    // is only acked after these. Best-effort: log and continue.
+    // Control preamble from the capture's pre-transfer exchanges: the
+    // audio begin (0x97) is only acked after these. Each waits for the
+    // reply naming its command, as in the capture.
     const preamble = [_]struct { cmd: [2]u8, body: []const u8 }{
         .{ .cmd = .{ 0x01, 0x01 }, .body = &.{} },
         .{ .cmd = .{ 0x01, 0xA6 }, .body = &.{ 0xc7, 0x85, 0x20, 0x6b, 0x0a, 0xff, 0xff, 0xff, 0xff, 0x0a } },
@@ -78,48 +141,77 @@ fn sendRecords(alloc: std.mem.Allocator, recs: []const Rec) !u8 {
         .{ .cmd = .{ 0x05, 0x05 }, .body = &.{} },
     };
     for (preamble) |step| {
-        const frame = packet.frameOutbound(alloc, step.cmd, step.body) catch continue;
+        const frame = try packet.frameOutbound(alloc, step.cmd, step.body);
         defer alloc.free(frame);
-        _ = a30_bt_write_control(frame.ptr, @intCast(frame.len));
-        a30_bt_pump(400);
+        var want: CtrlWant = .{ .ctx = &ctx, .before = ctx.ctrl_count, .cmd = step.cmd };
+        switch (a30_bt_wait(writable, &ctx, reply_timeout_ms)) {
+            1 => {},
+            0 => return stopped("the Mac's Bluetooth stopped taking data", .start),
+            else => return lost(),
+        }
+        if (a30_bt_write_control(frame.ptr, @intCast(frame.len)) != 0) return lost();
+        if (a30_bt_wait(ctrlReplied, &want, preamble_timeout_ms) < 0) return lost();
     }
 
+    var windows: usize = 0;
+    for (recs) |rec| windows += @intFromBool(rec.op == 0x82);
+    var window: usize = 0;
     var value_buf: [1024]u8 = undefined;
-    for (recs, 0..) |rec, idx| {
-        const ack83_before = ctx.ack_counts[0x83];
+    for (recs) |rec| {
+        const phase: Phase = if (window == 0 and rec.op != 0x85 and rec.op != 0x82) .start else if (window == windows) .finish else .{ .part = .{ window + 1, windows } };
+        // Every write goes when CoreBluetooth can take it.
+        const ready = a30_bt_wait(writable, &ctx, reply_timeout_ms);
+        if (ctx.refused) return stopped("the earbuds refused the sound", phase);
+        switch (ready) {
+            1 => {},
+            0 => return stopped("the Mac's Bluetooth stopped taking data", phase),
+            else => return lost(),
+        }
         const plen = rec.payload.len;
         std.debug.assert(plen + 5 <= value_buf.len); // records are built at most 504 bytes
         value_buf[0] = rec.op;
         std.mem.writeInt(u32, value_buf[1..5], @intCast(plen), .little);
         @memcpy(value_buf[5 .. 5 + plen], rec.payload);
-        if (a30_bt_write_audio(&value_buf, @intCast(plen + 5)) != 0) break;
-        // Pacing: short pump between data writes; after each 0x82
-        // checkpoint wait for its 0x83 ack (up to 2 s) instead of a
-        // fixed delay, so long files finish before the earbuds sleep.
-        switch (rec.op) {
-            0x85 => a30_bt_pump(8),
-            0x82 => {
-                var waited: c_int = 0;
-                while (ctx.ack_counts[0x83] == ack83_before and waited < 2000) {
-                    a30_bt_pump(30);
-                    waited += 30;
-                    if (a30_bt_session_failed() != 0) break;
-                }
-                if (ctx.ack_counts[0x9A] == 0 and ctx.ctrl_count <= 1) break; // not responding: asleep
-                std.debug.print("\ra30: sending {d}%", .{idx * 100 / recs.len});
-            },
-            0x88, 0x92 => a30_bt_pump(500),
-            else => a30_bt_pump(250),
+        const reply = replyTo(rec.op) orelse {
+            if (a30_bt_write_audio(&value_buf, @intCast(plen + 5)) != 0) return lost();
+            continue;
+        };
+        var want: Want = .{ .ctx = &ctx, .op = reply, .before = ctx.count[reply] };
+        if (a30_bt_write_audio(&value_buf, @intCast(plen + 5)) != 0) return lost();
+        switch (a30_bt_wait(replied, &want, reply_timeout_ms)) {
+            1 => {},
+            0 => return stopped("no reply in 5 s", phase),
+            else => return lost(),
         }
-        if (a30_bt_session_failed() != 0) break;
+        if (ctx.refused) return stopped("the earbuds refused the sound", phase);
+        if (rec.op == 0x82) {
+            window += 1;
+            std.debug.print("\ra30: sending {d}%", .{window * 100 / windows});
+        }
     }
-    a30_bt_pump(4000);
     std.debug.print("\n", .{});
-    if (ctx.committed) {
+    if (ctx.status[0x93] == 1) {
         std.debug.print("a30: done. The earbuds stored the sound; switch to Local mode to hear it.\n", .{});
         return 0;
     }
-    std.debug.print("a30: the earbuds didn't store the sound. Wake them (close and open the case lid, case plugged in) and try again.\n", .{});
+    std.debug.print("a30: the earbuds didn't store the sound. " ++ wake_hint ++ "\n", .{});
+    return 1;
+}
+
+fn lost() u8 {
+    std.debug.print("\na30: the earbuds disconnected. " ++ wake_hint ++ "\n", .{});
+    return 1;
+}
+
+const Phase = union(enum) { start, part: [2]usize, finish };
+
+fn stopped(why: []const u8, phase: Phase) u8 {
+    switch (phase) {
+        .start => std.debug.print("\na30: stopped while starting: {s}. ", .{why}),
+        .part => |p| std.debug.print("\na30: stopped at part {d} of {d}: {s}. ", .{ p[0], p[1], why }),
+        .finish => std.debug.print("\na30: stopped while finishing: {s}. ", .{why}),
+    }
+    std.debug.print(wake_hint ++ "\n", .{});
     return 1;
 }
 
@@ -174,8 +266,8 @@ fn runUpload(alloc: std.mem.Allocator, io: std.Io, wav_path: []const u8, name_op
         std.debug.print("a30: {s} has no sound in it.\n", .{wav_path});
         return 1;
     };
-    // The earbuds hold 60 s (7,500 frames of 8 ms); longer transfers die
-    // partway (docs/transfer.md).
+    // 60 s (7,500 frames of 8 ms) is a safety cap: 60 s works, 120 s
+    // died partway, nothing between was tried (docs/transfer.md).
     if (pcm.len / 2 > 7500 * sbc_enc.samples_per_frame) {
         std.debug.print("a30: {s} is longer than 60 seconds, the most a30 sends. Trim it and try again.\n", .{wav_path});
         return 1;
@@ -306,4 +398,41 @@ test "pcmSamples finds data past extra chunks and checks the format" {
     const wav = "RIFF\x00\x00\x00\x00WAVE" ++ fmt ++ "FLLR\x03\x00\x00\x00abc\x00" ++ "data\x04\x00\x00\x00\x01\x02\x03\x04";
     try std.testing.expectEqualSlices(u8, "\x01\x02\x03\x04", pcmSamples(wav).?);
     try std.testing.expectEqual(null, pcmSamples("RIFF\x00\x00\x00\x00WAVE" ++ "data\x02\x00\x00\x00\x01\x02"));
+}
+
+fn feed(ctx: *SendCtx, kind: c_int, bytes: []const u8) void {
+    onSessionData(kind, bytes.ptr, @intCast(bytes.len), ctx);
+}
+
+test "a framed reply ends its wait; truncated or unrelated ones don't" {
+    var ctx: SendCtx = .{};
+    var want: Want = .{ .ctx = &ctx, .op = replyTo(0x92).?, .before = 0 };
+    feed(&ctx, 1, &.{ 0x93, 1, 0, 0, 0 }); // length says 1, no payload
+    feed(&ctx, 1, &.{0x93});
+    feed(&ctx, 1, &.{ 0x83, 0, 0, 0, 0 });
+    try std.testing.expectEqual(0, replied(&want));
+    feed(&ctx, 1, &.{ 0x93, 1, 0, 0, 0, 1 });
+    try std.testing.expectEqual(1, replied(&want));
+    try std.testing.expect(!ctx.refused);
+    try std.testing.expectEqual(null, replyTo(0x85));
+    try std.testing.expectEqual(0x84, replyTo(0x88).?);
+}
+
+test "a refusal is latched, even if a success follows" {
+    var ctx: SendCtx = .{};
+    var want: Want = .{ .ctx = &ctx, .op = 0x83, .before = 0 };
+    feed(&ctx, 1, &.{ 0x84, 1, 0, 0, 0, 7 });
+    feed(&ctx, 1, &.{ 0x84, 1, 0, 0, 0, 1 });
+    try std.testing.expect(ctx.refused);
+    try std.testing.expectEqual(1, replied(&want));
+}
+
+test "the control preamble waits for the reply naming its command" {
+    var ctx: SendCtx = .{};
+    var want: CtrlWant = .{ .ctx = &ctx, .before = 0, .cmd = .{ 0x05, 0x05 } };
+    feed(&ctx, 0, &.{ 0x09, 0xFF, 0x00, 0x00, 0x01, 0x01, 0x01, 0x0A, 0x00 });
+    feed(&ctx, 0, &.{ 0x08, 0xEE, 0x00, 0x00, 0x00, 0x05, 0x05, 0x0A, 0x00 });
+    try std.testing.expectEqual(0, ctrlReplied(&want));
+    feed(&ctx, 0, &.{ 0x09, 0xFF, 0x00, 0x00, 0x01, 0x05, 0x05, 0x0A, 0x00 });
+    try std.testing.expectEqual(1, ctrlReplied(&want));
 }
