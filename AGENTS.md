@@ -16,7 +16,7 @@
 - Check: `zig build test`
 - Run: `zig build run -- help`
 - Upload: `./zig-out/bin/a30 FILE [NAME]` (needs escalated/unsandboxed shell for Bluetooth; earbuds awake in open plugged-in case next to the Mac)
-- Release (`a30-mac.zip`, universal, ad-hoc signed): for t in aarch64 x86_64, `zig build -Doptimize=ReleaseSafe -Dtarget=$t-macos -Dsdk="$(xcrun --show-sdk-path)" --prefix OUT/$t`; then `lipo -create OUT/*/bin/a30 -output a30`, `codesign --force --sign - a30`, `zip a30-mac.zip a30`, `shasum -a 256 a30-mac.zip`; attach both to a GitHub release (`gh release create vX.Y.Z`).
+- Release (`a30-mac.zip`, universal, ad-hoc signed): for t in aarch64 x86_64, `zig build -Doptimize=ReleaseSafe -Dtarget=$t-macos -Dsdk="$(xcrun --show-sdk-path)" --prefix OUT/$t`; then `lipo -create OUT/*/bin/a30 -output a30`, `codesign --force --sign - a30`, `zip a30-mac.zip a30`, `shasum -a 256 a30-mac.zip`; attach both to a new GitHub release (`gh release create vX.Y.Z`). Published releases are never edited: each change is a new version.
 
 ## Rules
 
