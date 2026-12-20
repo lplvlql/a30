@@ -257,6 +257,19 @@ fn pcmSamples(wav: []const u8) ?[]const u8 {
     return null;
 }
 
+fn nameLength(name: []const u8) usize {
+    if (name.len <= 63) return name.len;
+    var end: usize = 63;
+    while (end > 0 and name[end] & 0xc0 == 0x80) end -= 1;
+    return end;
+}
+
+test "the name field never cuts through a UTF-8 character" {
+    const prefix = "12345678901234567890123456789012345678901234567890123456789012";
+    try std.testing.expectEqual(prefix.len, nameLength(prefix ++ "é"));
+    try std.testing.expectEqual(63, nameLength(prefix ++ "aé"));
+}
+
 fn runUpload(alloc: std.mem.Allocator, io: std.Io, wav_path: []const u8, name_opt: ?[]const u8) !u8 {
     const wav = readAsPcm(alloc, io, wav_path) orelse {
         std.debug.print("a30: couldn't read {s} as a sound. Try a WAV, MP3, M4A or AIFF file.\n", .{wav_path});
@@ -299,7 +312,7 @@ fn runUpload(alloc: std.mem.Allocator, io: std.Io, wav_path: []const u8, name_op
     meta[9] = 0x20;
     meta[10] = 0x43;
     meta[16] = 0x02;
-    const name_len = @min(name.len, 63);
+    const name_len = nameLength(name);
     @memcpy(meta[24 .. 24 + name_len], name[0..name_len]);
     std.mem.writeInt(u16, meta[89..91], @intCast(frames / 2), .little);
     std.mem.writeInt(u32, meta[92..96], 128, .little);
