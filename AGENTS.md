@@ -1,15 +1,14 @@
 # a30
 
-
 ## Map
 
-- `README.md`: user guide (build, pair, upload, limits, troubleshooting).
-- `docs/transfer.md`: captured audio transfer framing, SBC payload, checksums. Read before touching upload.
-- `docs/transport.md`: verified Mac transport facts (bridged peripheral, service/characteristic ids).
+- [README](README.md) user guide (build, pair, upload, limits, troubleshooting).
+- [Transfer](docs/transfer.md) covers captured audio transfer framing, SBC payload, checksums. Read before touching upload.
+- [Transport](docs/transport.md) covers verified Mac transport facts (bridged peripheral, service/characteristic ids).
 - `src/packet.zig`: Soundcore framing and checksum, with hand-computed test vectors.
 - `src/sbc.zig`: our SBC encoder for the earbuds' one profile (no ffmpeg; input decoded by macOS `afconvert`).
 - `src/bt_shim.m`: the one platform-language file (CoreBluetooth); all protocol logic stays in Zig.
-- `src/main.zig`: CLI — `a30 FILE [NAME]` puts a sound on the earbuds; that is the only command.
+- `src/main.zig` handles the CLI and upload sequence.
 
 ## Commands
 

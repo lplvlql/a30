@@ -2,7 +2,7 @@
 
 Put your own sound (up to 60 seconds) on Soundcore Sleep A30 earbuds for Local mode, from a Mac, without the Soundcore app.
 
-## Get it
+## Run
 
 1. Download `a30-mac.zip` from the [latest release](https://github.com/lplvlql/a30/releases/latest) and unzip it.
 2. Pair the earbuds with the Mac in System Settings → Bluetooth.
@@ -20,7 +20,7 @@ Each new sound replaces the last one, and the sound loops. To get a stock sound 
 
 If it fails or the case is stuck on "transferring", close and open the lid and try again.
 
-## Build from source
+### Build from source
 
 With [Zig](https://ziglang.org) 0.17.1: `zig build` puts the program at `zig-out/bin/a30`.
 

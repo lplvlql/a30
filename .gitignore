@@ -1,8 +1,11 @@
 .DS_Store
+.env
+.relay/
+.cache/
+.venv/
+__pycache__/
+node_modules/
 build/
 .zig-cache/
 zig-out/
-.venv/
-node_modules/
-.env
 captures/
