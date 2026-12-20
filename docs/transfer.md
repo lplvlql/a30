@@ -54,14 +54,8 @@ Pacing has no fixed delays; every wait ends on an event:
 - The control preamble waits for each reply naming its command
   (`09 FF 00 00 01` + command), up to 1 s, and then moves on.
 
-Unproven on hardware: data writes with no gap. Gate 1 saw lost windows
-(0x84 instead of 0x83) at an unrecorded faster pace, with earlier
-pacing code that was never timed.
-
-Known-good baseline (owner uploads worked, short and 60 s): reply
-pacing, commit 018750b, shipped as v1.0.0. The earlier fixed pacing
-(commit 5fd87f9, v0.1.0) also worked. A timing change ships only as a
-new release after one owner upload confirms it.
+Reply pacing is verified on hardware (short and 60 s uploads). A
+timing change ships only after an owner upload confirms it.
 
 ## Stream
 
